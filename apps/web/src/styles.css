@@ -119,6 +119,38 @@ button {
   padding: 1rem;
 }
 
+.toolbar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.28rem;
+  border-radius: 18px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.toolbar__meta {
+  margin-left: auto;
+  min-width: 180px;
+  display: grid;
+  gap: 0.14rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 14px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: right;
+}
+
+.toolbar__meta strong {
+  font-size: 0.88rem;
+  color: var(--accent);
+}
+
+.toolbar__meta span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .toolbar__actions button,
 .project-card__actions button,
 .properties__actions button,
@@ -153,6 +185,15 @@ button {
 .toolbar__export {
   display: flex;
   gap: 0.45rem;
+}
+
+.toolbar__icon-button {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .toolbar__flash {
@@ -206,12 +247,21 @@ button {
   backdrop-filter: blur(18px);
 }
 
+.sidebar__tabs--four {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .sidebar__tabs button {
   border: 1px solid var(--panel-border);
   border-radius: 14px;
   padding: 0.8rem 0.5rem;
   background: transparent;
   color: var(--muted);
+  min-width: 0;
+  min-height: 52px;
+  line-height: 1.2;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .sidebar__tabs button.is-active {
@@ -282,7 +332,29 @@ button {
 }
 
 .palette-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: center;
   text-align: left;
+}
+
+.palette-card__icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px solid rgba(83, 209, 182, 0.16);
+  background:
+    linear-gradient(135deg, rgba(83, 209, 182, 0.12), rgba(18, 122, 138, 0.08)),
+    rgba(255, 255, 255, 0.04);
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.palette-card__content {
+  min-width: 0;
 }
 
 .palette-card strong,
@@ -393,6 +465,50 @@ button {
   margin-top: 1rem;
 }
 
+.sidebar__section + .primary {
+  margin-top: 0.95rem;
+}
+
+.insights-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-bottom: 0.75rem;
+}
+
+.insight-stat {
+  min-width: 0;
+}
+
+.insight-stat strong {
+  font-size: 1.25rem;
+}
+
+.insights-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.8rem;
+}
+
+.insights-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(83, 209, 182, 0.12);
+  color: var(--text);
+  font-size: 0.82rem;
+}
+
+.result-card {
+  align-items: flex-start;
+}
+
+.result-card .project-card__actions {
+  flex: 0 0 auto;
+}
+
 .scanner-results {
   margin-top: 1.25rem;
   padding-top: 0.2rem;
@@ -467,6 +583,21 @@ button {
 .properties__actions {
   display: flex;
   gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.icon-button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.icon-button svg {
+  flex: 0 0 auto;
 }
 
 .danger {
@@ -761,6 +892,20 @@ button {
 @media (max-width: 960px) {
   .toolbar {
     grid-template-columns: 1fr;
+  }
+
+  .toolbar__actions {
+    align-items: stretch;
+  }
+
+  .toolbar__group {
+    flex-wrap: wrap;
+  }
+
+  .toolbar__meta {
+    width: 100%;
+    margin-left: 0;
+    text-align: left;
   }
 
   .workspace {

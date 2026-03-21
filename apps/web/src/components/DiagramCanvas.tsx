@@ -86,6 +86,8 @@ const nodeTypes = {
 interface DiagramCanvasProps {
   document: DiagramDocument;
   flowRef: React.RefObject<HTMLDivElement>;
+  visibleNodeCount: number;
+  visibleEdgeCount: number;
   onInit(instance: ReactFlowInstance<DiagramNode, DiagramEdge>): void;
   onNodesChange(changes: NodeChange<DiagramNode>[]): void;
   onEdgesChange(changes: EdgeChange<DiagramEdge>[]): void;
@@ -101,6 +103,8 @@ interface DiagramCanvasProps {
 export function DiagramCanvas({
   document,
   flowRef,
+  visibleNodeCount,
+  visibleEdgeCount,
   onInit,
   onNodesChange,
   onEdgesChange,
@@ -144,9 +148,9 @@ export function DiagramCanvas({
         <MiniMap nodeColor={minimapNodeColor} pannable zoomable />
         <Controls />
         <Panel position="top-left" className="canvas-panel">
-          <strong>{document.nodes.length}</strong>
+          <strong>{visibleNodeCount}</strong>
           <span>dispositivos</span>
-          <strong>{document.edges.length}</strong>
+          <strong>{visibleEdgeCount}</strong>
           <span>links</span>
         </Panel>
       </ReactFlow>

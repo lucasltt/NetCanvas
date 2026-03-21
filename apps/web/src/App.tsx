@@ -30,17 +30,30 @@ import {
   findCatalogEntry,
   sanitizeImportedDocument,
 } from "./lib/deviceCatalog";
+import { hasActiveFilters, matchesNodeFilters, summarizeDiagram } from "./lib/diagramAnalytics";
 import { exportToJson, exportToPdf, exportToPng, exportToSvg } from "./lib/exportDiagram";
 import { autoLayout } from "./lib/layout";
+import {
+  buildWorkspaceKey,
+  loadDraftRecord,
+  loadLastWorkspace,
+  loadVersionSnapshots,
+  migrateWorkspaceStorage,
+  saveDraftRecord,
+  saveVersionSnapshot,
+} from "./lib/projectDrafts";
 import type {
   DiagramDocument,
   DiagramEdge,
   DiagramNode,
   DiagramNodeData,
   FlashMessage,
+  LocalVersionSnapshot,
+  MonitorSettings,
   SavedProject,
   ScanDevice,
   ScanOptions,
+  SearchFilters,
   SidebarTab,
 } from "./types";
 import "./styles.css";
@@ -50,6 +63,22 @@ interface UndoState {
   present: DiagramDocument;
   future: DiagramDocument[];
 }
+
+const defaultSearchFilters: SearchFilters = {
+  query: "",
+  deviceType: "",
+  status: "all",
+  location: "",
+  brand: "",
+};
+
+const defaultMonitorSettings: MonitorSettings = {
+  enabled: false,
+  intervalSec: 45,
+  syncIpByMac: true,
+};
+
+const APP_VERSION = "v0.1.0";
 
 function useUndoableDocument(initialDocument: DiagramDocument) {
   const [state, setState] = useState<UndoState>({
@@ -117,6 +146,7 @@ function useUndoableDocument(initialDocument: DiagramDocument) {
       if (!next) {
         return current;
       }
+
       return {
         past: [...current.past, structuredClone(current.present)].slice(-60),
         present: next,
@@ -134,6 +164,99 @@ function useUndoableDocument(initialDocument: DiagramDocument) {
     redo,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
+  };
+}
+
+function normalizeMacAddress(macAddress?: string) {
+  return macAddress?.replace(/-/g, ":").toUpperCase();
+}
+
+function hasMeaningfulDiagramContent(document: DiagramDocument) {
+  return (
+    document.nodes.length > 0 ||
+    document.edges.length > 0 ||
+    document.customIcons.length > 0 ||
+    document.metadata.name !== "Projeto sem titulo"
+  );
+}
+
+function createVersionLabel(projectName: string, savedAt: string, kind: "auto" | "manual" = "auto") {
+  const dateLabel = new Date(savedAt).toLocaleString("pt-BR");
+  return `${kind === "manual" ? "Salvo" : "Auto-save"} - ${projectName} - ${dateLabel}`;
+}
+
+function formatSavedLabel(lastSavedAt?: string, lastAutoSavedAt?: string) {
+  if (lastSavedAt) {
+    return `Ultimo salvamento: ${new Date(lastSavedAt).toLocaleString("pt-BR")}`;
+  }
+
+  if (lastAutoSavedAt) {
+    return `Rascunho local: ${new Date(lastAutoSavedAt).toLocaleString("pt-BR")}`;
+  }
+
+  return "Ainda sem salvamento";
+}
+
+function mergeScanResultsIntoDocument(
+  current: DiagramDocument,
+  devices: ScanDevice[],
+  options: { syncIpByMac: boolean },
+) {
+  const byIp = new Map(devices.map((device) => [device.ipAddress, device]));
+  const byMac = new Map(
+    devices
+      .map((device) => [normalizeMacAddress(device.macAddress), device] as const)
+      .filter((entry): entry is [string, ScanDevice] => Boolean(entry[0])),
+  );
+
+  return {
+    ...current,
+    nodes: current.nodes.map((node) => {
+      if (node.type === "groupNode") {
+        return node;
+      }
+
+      const nodeMac = normalizeMacAddress(node.data.macAddress);
+      const matchByMac = nodeMac ? byMac.get(nodeMac) : undefined;
+      const matchByIp = node.data.ipAddress ? byIp.get(node.data.ipAddress) : undefined;
+      const match = matchByMac ?? matchByIp;
+
+      if (!match) {
+        if (!node.data.ipAddress && !nodeMac) {
+          return node;
+        }
+
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            runtime: {
+              ...node.data.runtime,
+              reachable: false,
+              matchedBy: undefined,
+            },
+          },
+        };
+      }
+
+      const shouldSyncIp = Boolean(matchByMac) && options.syncIpByMac;
+
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          brand: node.data.brand ?? match.vendorHint,
+          macAddress: node.data.macAddress ?? match.macAddress,
+          ipAddress: shouldSyncIp ? match.ipAddress : node.data.ipAddress ?? match.ipAddress,
+          runtime: {
+            source: match.discoverySources.join(", "),
+            lastSeen: match.lastSeen,
+            reachable: match.reachable,
+            matchedBy: matchByMac ? ("mac" as const) : ("ip" as const),
+          },
+        },
+      };
+    }),
   };
 }
 
@@ -160,19 +283,85 @@ function AppShell() {
   const [scanDevices, setScanDevices] = useState<ScanDevice[]>([]);
   const [interfaces, setInterfaces] = useState<Awaited<ReturnType<typeof fetchInterfaces>>>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string>();
+  const [draftSessionId, setDraftSessionId] = useState<string>(() => crypto.randomUUID());
   const [isSaving, setIsSaving] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [flash, setFlash] = useState<FlashMessage | null>(null);
   const [apiToken, setApiToken] = useState(() => getStoredApiToken());
+  const [searchFilters, setSearchFilters] = useState<SearchFilters>(defaultSearchFilters);
+  const [monitorSettings, setMonitorSettings] = useState<MonitorSettings>(defaultMonitorSettings);
+  const [localVersions, setLocalVersions] = useState<LocalVersionSnapshot[]>([]);
+  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string>();
 
   const flowWrapperRef = useRef<HTMLDivElement>(null);
   const flowInstanceRef = useRef<ReactFlowInstance<DiagramNode, DiagramEdge> | null>(null);
   const dragSnapshotRef = useRef<DiagramDocument | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const restoredWorkspaceRef = useRef(false);
+  const loadedDraftKeysRef = useRef(new Set<string>());
+  const scanningRef = useRef(false);
+  const lastPersistedSignatureRef = useRef<string>();
+  const lastVersionSignatureRef = useRef<string>();
+  const lastVersionCreatedAtRef = useRef<number>(0);
 
   const selectedNode = useMemo(
     () => diagram.nodes.find((node) => node.id === selectedNodeId),
     [diagram.nodes, selectedNodeId],
+  );
+
+  const workspaceKey = useMemo(
+    () => buildWorkspaceKey(currentProjectId, draftSessionId),
+    [currentProjectId, draftSessionId],
+  );
+  const workspaceLabel = useMemo(
+    () => (currentProjectId ? `Projeto atual: ${diagram.metadata.name}` : `Rascunho local: ${diagram.metadata.name}`),
+    [currentProjectId, diagram.metadata.name],
+  );
+  const diagramSignature = useMemo(() => JSON.stringify(diagram), [diagram]);
+
+  const matchingNodes = useMemo(
+    () => diagram.nodes.filter((node) => matchesNodeFilters(node, searchFilters)),
+    [diagram.nodes, searchFilters],
+  );
+  const matchingNodeIds = useMemo(() => new Set(matchingNodes.map((node) => node.id)), [matchingNodes]);
+  const filtersActive = useMemo(() => hasActiveFilters(searchFilters), [searchFilters]);
+  const summary = useMemo(
+    () => summarizeDiagram(diagram.nodes, matchingNodeIds),
+    [diagram.nodes, matchingNodeIds],
+  );
+
+  const canvasDocument = useMemo(() => {
+    if (!filtersActive) {
+      return diagram;
+    }
+
+    return {
+      ...diagram,
+      nodes: diagram.nodes.map((node) => ({
+        ...node,
+        hidden: !matchingNodeIds.has(node.id),
+        selected: matchingNodeIds.has(node.id) ? node.selected : false,
+      })),
+      edges: diagram.edges.map((edge) => ({
+        ...edge,
+        hidden: !(matchingNodeIds.has(edge.source) && matchingNodeIds.has(edge.target)),
+      })),
+    };
+  }, [diagram, filtersActive, matchingNodeIds]);
+
+  const visibleNodeCount = filtersActive ? matchingNodeIds.size : diagram.nodes.length;
+  const visibleEdgeCount = useMemo(() => {
+    if (!filtersActive) {
+      return diagram.edges.length;
+    }
+
+    return diagram.edges.filter(
+      (edge) => matchingNodeIds.has(edge.source) && matchingNodeIds.has(edge.target),
+    ).length;
+  }, [diagram.edges, filtersActive, matchingNodeIds]);
+  const toolbarSavedLabel = useMemo(
+    () => formatSavedLabel(diagram.metadata.lastSavedAt, lastAutoSavedAt),
+    [diagram.metadata.lastSavedAt, lastAutoSavedAt],
   );
 
   useEffect(() => {
@@ -183,9 +372,24 @@ function AppShell() {
     if (!flash) {
       return;
     }
+
     const timer = window.setTimeout(() => setFlash(null), 3500);
     return () => window.clearTimeout(timer);
   }, [flash]);
+
+  useEffect(() => {
+    const restoredWorkspace = loadLastWorkspace();
+    if (!restoredWorkspace) {
+      return;
+    }
+
+    restoredWorkspaceRef.current = true;
+    setCurrentProjectId(restoredWorkspace.currentProjectId);
+    setDraftSessionId(restoredWorkspace.draftSessionId);
+    setLastAutoSavedAt(restoredWorkspace.savedAt);
+    lastPersistedSignatureRef.current = JSON.stringify(restoredWorkspace.document);
+    replace(structuredClone(restoredWorkspace.document), false);
+  }, [replace]);
 
   const setMessage = useCallback((tone: FlashMessage["tone"], text: string) => {
     setFlash({ tone, text });
@@ -195,12 +399,13 @@ function AppShell() {
     try {
       const items = await fetchProjects();
       setProjects(items);
-      if (!currentProjectId && items[0]) {
+
+      if (!currentProjectId && items[0] && !restoredWorkspaceRef.current) {
         setCurrentProjectId(items[0].id);
-        replace(structuredClone(items[0].document));
+        replace(structuredClone(items[0].document), false);
       }
     } catch (error) {
-      setMessage("error", error instanceof Error ? error.message : "Não foi possível listar projetos.");
+      setMessage("error", error instanceof Error ? error.message : "Nao foi possivel listar projetos.");
     }
   }, [currentProjectId, replace, setMessage]);
 
@@ -218,7 +423,7 @@ function AppShell() {
         }
       })
       .catch(() => {
-        setMessage("warning", "Interfaces locais não puderam ser detectadas automaticamente.");
+        setMessage("warning", "Interfaces locais nao puderam ser detectadas automaticamente.");
       });
   }, [refreshProjects, setMessage]);
 
@@ -227,6 +432,82 @@ function AppShell() {
       setSelectedNodeId(undefined);
     }
   }, [diagram.nodes, selectedNodeId]);
+
+  useEffect(() => {
+    if (selectedNodeId && filtersActive && !matchingNodeIds.has(selectedNodeId)) {
+      setSelectedNodeId(undefined);
+    }
+  }, [filtersActive, matchingNodeIds, selectedNodeId]);
+
+  useEffect(() => {
+    const draftRecord = loadDraftRecord(workspaceKey);
+    const versions = loadVersionSnapshots(workspaceKey);
+
+    setLocalVersions(versions);
+    setLastAutoSavedAt(draftRecord?.savedAt);
+
+    if (versions[0]) {
+      lastVersionSignatureRef.current = JSON.stringify(versions[0].document);
+      lastVersionCreatedAtRef.current = Date.parse(versions[0].savedAt) || 0;
+    } else {
+      lastVersionSignatureRef.current = undefined;
+      lastVersionCreatedAtRef.current = 0;
+    }
+
+    if (loadedDraftKeysRef.current.has(workspaceKey)) {
+      return;
+    }
+
+    loadedDraftKeysRef.current.add(workspaceKey);
+    if (!draftRecord) {
+      return;
+    }
+
+    lastPersistedSignatureRef.current = JSON.stringify(draftRecord.document);
+    replace(structuredClone(draftRecord.document), false);
+    setSelectedNodeId(undefined);
+  }, [workspaceKey, replace]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (lastPersistedSignatureRef.current === diagramSignature) {
+        return;
+      }
+
+      const savedAt = new Date().toISOString();
+      saveDraftRecord({
+        workspaceKey,
+        currentProjectId,
+        draftSessionId,
+        projectName: diagram.metadata.name,
+        savedAt,
+        document: structuredClone(diagram),
+      });
+      lastPersistedSignatureRef.current = diagramSignature;
+      setLastAutoSavedAt(savedAt);
+
+      const shouldCreateVersion =
+        hasMeaningfulDiagramContent(diagram) &&
+        diagramSignature !== lastVersionSignatureRef.current &&
+        Date.now() - lastVersionCreatedAtRef.current > 60000;
+
+      if (!shouldCreateVersion) {
+        return;
+      }
+
+      const nextVersions = saveVersionSnapshot(workspaceKey, {
+        id: crypto.randomUUID(),
+        savedAt,
+        label: createVersionLabel(diagram.metadata.name, savedAt),
+        document: structuredClone(diagram),
+      });
+      lastVersionSignatureRef.current = diagramSignature;
+      lastVersionCreatedAtRef.current = Date.now();
+      setLocalVersions(nextVersions);
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [currentProjectId, diagram, diagram.metadata.name, diagramSignature, draftSessionId, workspaceKey]);
 
   const handleNodesChange = useCallback(
     (changes: NodeChange<DiagramNode>[]) => {
@@ -406,7 +687,9 @@ function AppShell() {
   );
 
   const handleSave = useCallback(async () => {
+    const previousWorkspaceKey = workspaceKey;
     setIsSaving(true);
+
     try {
       const project = await saveProject({
         id: currentProjectId,
@@ -414,8 +697,35 @@ function AppShell() {
         description: diagram.metadata.description,
         document: diagram,
       });
+
+      const nextWorkspaceKey = buildWorkspaceKey(project.id, draftSessionId);
+      if (!currentProjectId) {
+        migrateWorkspaceStorage(previousWorkspaceKey, nextWorkspaceKey);
+      }
+
+      const savedAt = new Date().toISOString();
+      saveDraftRecord({
+        workspaceKey: nextWorkspaceKey,
+        currentProjectId: project.id,
+        draftSessionId,
+        projectName: project.document.metadata.name,
+        savedAt,
+        document: structuredClone(project.document),
+      });
+      const nextVersions = saveVersionSnapshot(nextWorkspaceKey, {
+        id: crypto.randomUUID(),
+        savedAt,
+        label: createVersionLabel(project.document.metadata.name, savedAt, "manual"),
+        document: structuredClone(project.document),
+      });
+
+      lastPersistedSignatureRef.current = JSON.stringify(project.document);
+      lastVersionSignatureRef.current = JSON.stringify(project.document);
+      lastVersionCreatedAtRef.current = Date.now();
       setCurrentProjectId(project.id);
-      replace(structuredClone(project.document));
+      setLocalVersions(nextVersions);
+      setLastAutoSavedAt(savedAt);
+      replace(structuredClone(project.document), false);
       await refreshProjects();
       setMessage("success", "Projeto salvo com sucesso.");
     } catch (error) {
@@ -423,19 +733,39 @@ function AppShell() {
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, diagram, refreshProjects, replace, setMessage]);
+  }, [
+    currentProjectId,
+    diagram,
+    draftSessionId,
+    refreshProjects,
+    replace,
+    setMessage,
+    workspaceKey,
+  ]);
+
+  const resetWorkspaceTracking = useCallback(() => {
+    setDraftSessionId(crypto.randomUUID());
+    setLocalVersions([]);
+    setLastAutoSavedAt(undefined);
+    lastPersistedSignatureRef.current = undefined;
+    lastVersionSignatureRef.current = undefined;
+    lastVersionCreatedAtRef.current = 0;
+  }, []);
 
   const handleCreateNew = useCallback(() => {
     setCurrentProjectId(undefined);
     setSelectedNodeId(undefined);
+    setSearchFilters(defaultSearchFilters);
+    resetWorkspaceTracking();
     replace(createBlankDocument(), false);
     setMessage("info", "Novo projeto criado localmente.");
-  }, [replace, setMessage]);
+  }, [replace, resetWorkspaceTracking, setMessage]);
 
   const handleOpenProject = useCallback(
     (project: SavedProject) => {
       setCurrentProjectId(project.id);
       setSelectedNodeId(undefined);
+      setSearchFilters(defaultSearchFilters);
       replace(structuredClone(project.document), false);
       setMessage("info", `Projeto "${project.name}" carregado.`);
     },
@@ -448,15 +778,18 @@ function AppShell() {
         await deleteProject(project.id);
         if (currentProjectId === project.id) {
           setCurrentProjectId(undefined);
+          setSelectedNodeId(undefined);
+          setSearchFilters(defaultSearchFilters);
+          resetWorkspaceTracking();
           replace(createBlankDocument(), false);
         }
         await refreshProjects();
         setMessage("success", `Projeto "${project.name}" removido.`);
       } catch (error) {
-        setMessage("error", error instanceof Error ? error.message : "Não foi possível excluir.");
+        setMessage("error", error instanceof Error ? error.message : "Nao foi possivel excluir.");
       }
     },
-    [currentProjectId, refreshProjects, replace, setMessage],
+    [currentProjectId, refreshProjects, replace, resetWorkspaceTracking, setMessage],
   );
 
   const handleToggleTheme = useCallback(() => {
@@ -502,19 +835,21 @@ function AppShell() {
     async (kind: "png" | "svg" | "pdf" | "json") => {
       const shell = flowWrapperRef.current?.querySelector(".react-flow__viewport") as HTMLElement | null;
       const filenameBase = diagram.metadata.name.toLowerCase().replace(/\s+/g, "-") || "netchart";
+
       if (kind === "json") {
         exportToJson(diagram, `${filenameBase}.json`);
         return;
       }
+
       if (!shell) {
-        setMessage("warning", "O canvas ainda não está pronto para exportação.");
+        setMessage("warning", "O canvas ainda nao esta pronto para exportacao.");
         return;
       }
 
       if (kind === "png") await exportToPng(shell, `${filenameBase}.png`);
       if (kind === "svg") await exportToSvg(shell, `${filenameBase}.svg`);
       if (kind === "pdf") await exportToPdf(shell, `${filenameBase}.pdf`);
-      setMessage("success", `Exportação ${kind.toUpperCase()} concluída.`);
+      setMessage("success", `Exportacao ${kind.toUpperCase()} concluida.`);
     },
     [diagram, setMessage],
   );
@@ -531,54 +866,78 @@ function AppShell() {
         const parsed = JSON.parse(text) as { document?: DiagramDocument } | DiagramDocument;
         const imported =
           "document" in parsed ? sanitizeImportedDocument(parsed.document) : sanitizeImportedDocument(parsed);
-        replace(imported, true);
+
         setCurrentProjectId(undefined);
-        setMessage("success", "Projeto importado em memória. Salve para persistir no backend.");
+        setSelectedNodeId(undefined);
+        setSearchFilters(defaultSearchFilters);
+        resetWorkspaceTracking();
+        replace(imported, true);
+        setMessage("success", "Projeto importado em memoria. Salve para persistir no backend.");
       } catch (error) {
         setMessage("error", error instanceof Error ? error.message : "Falha ao importar JSON.");
       } finally {
         event.target.value = "";
       }
     },
-    [replace, setMessage],
+    [replace, resetWorkspaceTracking, setMessage],
   );
 
-  const handleRunScan = useCallback(async () => {
-    setIsScanning(true);
-    try {
-      const devices = await runScan(scanOptions);
-      setScanDevices(devices);
-      mutate(
-        (current) => ({
+  const executeScan = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (scanningRef.current) {
+        return;
+      }
+
+      scanningRef.current = true;
+      setIsScanning(true);
+
+      try {
+        const devices = await runScan(scanOptions);
+        setScanDevices(devices);
+        mutate(
+          (current) =>
+            mergeScanResultsIntoDocument(current, devices, {
+              syncIpByMac: monitorSettings.syncIpByMac,
+            }),
+          false,
+        );
+        setMonitorSettings((current) => ({
           ...current,
-          nodes: current.nodes.map((node) => {
-            const match = devices.find((device) => device.ipAddress === node.data.ipAddress);
-            if (!match) {
-              return node;
-            }
-            return {
-              ...node,
-              data: {
-                ...node.data,
-                runtime: {
-                  source: match.discoverySources.join(", "),
-                  lastSeen: match.lastSeen,
-                  reachable: match.reachable,
-                },
-              },
-            };
-          }),
-        }),
-        false,
-      );
-      setSidebarTab("scanner");
-      setMessage("success", `${devices.length} dispositivos identificados na rede.`);
-    } catch (error) {
-      setMessage("error", error instanceof Error ? error.message : "Falha na varredura.");
-    } finally {
-      setIsScanning(false);
+          lastRunAt: new Date().toISOString(),
+        }));
+
+        if (!options?.silent) {
+          setSidebarTab("scanner");
+          setMessage("success", `${devices.length} dispositivos identificados na rede.`);
+        }
+      } catch (error) {
+        if (!options?.silent) {
+          setMessage("error", error instanceof Error ? error.message : "Falha na varredura.");
+        }
+      } finally {
+        scanningRef.current = false;
+        setIsScanning(false);
+      }
+    },
+    [monitorSettings.syncIpByMac, mutate, scanOptions, setMessage],
+  );
+
+  useEffect(() => {
+    if (!monitorSettings.enabled) {
+      return;
     }
-  }, [mutate, scanOptions, setMessage]);
+
+    void executeScan({ silent: true });
+    const timer = window.setInterval(() => {
+      void executeScan({ silent: true });
+    }, monitorSettings.intervalSec * 1000);
+
+    return () => window.clearInterval(timer);
+  }, [executeScan, monitorSettings.enabled, monitorSettings.intervalSec]);
+
+  const handleRunScan = useCallback(async () => {
+    await executeScan();
+  }, [executeScan]);
 
   const handleApiTokenChange = useCallback((token: string) => {
     setApiToken(token);
@@ -638,11 +997,45 @@ function AppShell() {
     [diagram.viewport, mutate],
   );
 
+  const handleFocusNode = useCallback(
+    async (nodeId: string) => {
+      const node = diagram.nodes.find((item) => item.id === nodeId);
+      if (!node || !flowInstanceRef.current) {
+        return;
+      }
+
+      setSelectedNodeId(nodeId);
+      const centerX = node.position.x + ((node.width as number | undefined) ?? 220) / 2;
+      const centerY = node.position.y + ((node.height as number | undefined) ?? 72) / 2;
+      await flowInstanceRef.current.setCenter(centerX, centerY, {
+        zoom: Math.max(diagram.viewport.zoom, 1),
+        duration: 380,
+      });
+    },
+    [diagram.nodes, diagram.viewport.zoom],
+  );
+
+  const handleRestoreLocalVersion = useCallback(
+    (versionId: string) => {
+      const version = localVersions.find((item) => item.id === versionId);
+      if (!version) {
+        return;
+      }
+
+      replace(structuredClone(version.document), true);
+      setSelectedNodeId(undefined);
+      setMessage("success", `Versao local restaurada: ${version.label}.`);
+    },
+    [localVersions, replace, setMessage],
+  );
+
   return (
     <div className="app-shell">
       <Toolbar
         projectName={diagram.metadata.name}
         theme={diagram.metadata.theme}
+        version={APP_VERSION}
+        lastSavedLabel={toolbarSavedLabel}
         showGrid={diagram.metadata.showGrid}
         snapToGrid={diagram.metadata.snapToGrid}
         canUndo={canUndo}
@@ -672,6 +1065,13 @@ function AppShell() {
           interfaces={interfaces}
           isScanning={isScanning}
           apiToken={apiToken}
+          searchFilters={searchFilters}
+          summary={summary}
+          filteredNodes={matchingNodes}
+          monitorSettings={monitorSettings}
+          workspaceLabel={workspaceLabel}
+          localVersions={localVersions}
+          lastAutoSavedAt={lastAutoSavedAt}
           onTabChange={setSidebarTab}
           onScanOptionsChange={setScanOptions}
           onScan={handleRunScan}
@@ -679,12 +1079,19 @@ function AppShell() {
           onDeleteProject={handleDeleteProject}
           onApiTokenChange={handleApiTokenChange}
           onCustomIconUpload={handleCustomIconUpload}
+          onSearchFiltersChange={setSearchFilters}
+          onClearSearchFilters={() => setSearchFilters(defaultSearchFilters)}
+          onFocusNode={handleFocusNode}
+          onMonitorSettingsChange={setMonitorSettings}
+          onRestoreLocalVersion={handleRestoreLocalVersion}
         />
 
         <section className="workspace__canvas">
           <DiagramCanvas
-            document={diagram}
+            document={canvasDocument}
             flowRef={flowWrapperRef}
+            visibleNodeCount={visibleNodeCount}
+            visibleEdgeCount={visibleEdgeCount}
             onInit={(instance) => {
               flowInstanceRef.current = instance;
             }}

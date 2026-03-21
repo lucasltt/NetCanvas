@@ -1,12 +1,20 @@
 import clsx from "clsx";
+import { FolderOpen, RotateCcw, Trash2 } from "lucide-react";
 import { useId } from "react";
+import { InsightsPanel } from "./InsightsPanel";
 import { deviceCatalog, findCatalogEntry } from "../lib/deviceCatalog";
+import { iconRegistry } from "../lib/iconRegistry";
 import type {
   CustomIconAsset,
+  DiagramNode,
+  DiagramSummary,
+  LocalVersionSnapshot,
+  MonitorSettings,
   NetworkInterfaceSuggestion,
   SavedProject,
   ScanDevice,
   ScanOptions,
+  SearchFilters,
   SidebarTab,
 } from "../types";
 
@@ -20,6 +28,13 @@ interface SidebarProps {
   interfaces: NetworkInterfaceSuggestion[];
   isScanning: boolean;
   apiToken: string;
+  searchFilters: SearchFilters;
+  summary: DiagramSummary;
+  filteredNodes: DiagramNode[];
+  monitorSettings: MonitorSettings;
+  workspaceLabel: string;
+  localVersions: LocalVersionSnapshot[];
+  lastAutoSavedAt?: string;
   onTabChange(next: SidebarTab): void;
   onScanOptionsChange(next: ScanOptions): void;
   onScan(): void;
@@ -27,6 +42,11 @@ interface SidebarProps {
   onDeleteProject(project: SavedProject): void;
   onApiTokenChange(next: string): void;
   onCustomIconUpload(files: FileList | null): void;
+  onSearchFiltersChange(next: SearchFilters): void;
+  onClearSearchFilters(): void;
+  onFocusNode(nodeId: string): void;
+  onMonitorSettingsChange(next: MonitorSettings): void;
+  onRestoreLocalVersion(versionId: string): void;
 }
 
 function startDrag(payload: unknown) {
@@ -34,6 +54,14 @@ function startDrag(payload: unknown) {
     event.dataTransfer.setData("application/netchart-node", JSON.stringify(payload));
     event.dataTransfer.effectAllowed = "copy";
   };
+}
+
+function formatTimestamp(value?: string) {
+  if (!value) {
+    return "Ainda nao salvo localmente";
+  }
+
+  return new Date(value).toLocaleString("pt-BR");
 }
 
 export function Sidebar({
@@ -46,6 +74,13 @@ export function Sidebar({
   interfaces,
   isScanning,
   apiToken,
+  searchFilters,
+  summary,
+  filteredNodes,
+  monitorSettings,
+  workspaceLabel,
+  localVersions,
+  lastAutoSavedAt,
   onTabChange,
   onScanOptionsChange,
   onScan,
@@ -53,13 +88,18 @@ export function Sidebar({
   onDeleteProject,
   onApiTokenChange,
   onCustomIconUpload,
+  onSearchFiltersChange,
+  onClearSearchFilters,
+  onFocusNode,
+  onMonitorSettingsChange,
+  onRestoreLocalVersion,
 }: SidebarProps) {
   const uploadInputId = useId();
   const recommendedInterface = interfaces.find((item) => item.isRecommended);
 
   return (
     <aside className="sidebar">
-      <div className="sidebar__tabs">
+      <div className="sidebar__tabs sidebar__tabs--four">
         <button
           type="button"
           className={clsx({ "is-active": activeTab === "library" })}
@@ -73,6 +113,13 @@ export function Sidebar({
           onClick={() => onTabChange("scanner")}
         >
           Scanner
+        </button>
+        <button
+          type="button"
+          className={clsx({ "is-active": activeTab === "insights" })}
+          onClick={() => onTabChange("insights")}
+        >
+          Visao
         </button>
         <button
           type="button"
@@ -91,18 +138,27 @@ export function Sidebar({
           </div>
 
           <div className="palette-grid">
-            {deviceCatalog.map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                draggable
-                onDragStart={startDrag({ kind: "catalog", deviceType: entry.key })}
-                className="palette-card"
-              >
-                <strong>{entry.label}</strong>
-                <span>{entry.description}</span>
-              </button>
-            ))}
+            {deviceCatalog.map((entry) => {
+              const Icon = iconRegistry[entry.icon] ?? iconRegistry[entry.key];
+
+              return (
+                <button
+                  key={entry.key}
+                  type="button"
+                  draggable
+                  onDragStart={startDrag({ kind: "catalog", deviceType: entry.key })}
+                  className="palette-card"
+                >
+                  <div className="palette-card__icon" aria-hidden="true">
+                    {Icon ? <Icon size={18} strokeWidth={2.1} /> : null}
+                  </div>
+                  <div className="palette-card__content">
+                    <strong>{entry.label}</strong>
+                    <span>{entry.description}</span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="sidebar__section">
@@ -232,6 +288,62 @@ export function Sidebar({
             <span>Incluir descoberta mDNS / DNS-SD</span>
           </label>
 
+          <div className="sidebar__section">
+            <div className="sidebar__section-head">
+              <h3>Monitoramento continuo</h3>
+              <span>{monitorSettings.enabled ? "Ativo" : "Desligado"}</span>
+            </div>
+
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={monitorSettings.enabled}
+                onChange={(event) =>
+                  onMonitorSettingsChange({
+                    ...monitorSettings,
+                    enabled: event.target.checked,
+                  })
+                }
+              />
+              <span>Atualizar status periodicamente</span>
+            </label>
+
+            <label className="field">
+              <span>Intervalo (segundos)</span>
+              <input
+                type="number"
+                min={15}
+                max={900}
+                value={monitorSettings.intervalSec}
+                onChange={(event) =>
+                  onMonitorSettingsChange({
+                    ...monitorSettings,
+                    intervalSec: Math.max(15, Number(event.target.value) || 15),
+                  })
+                }
+              />
+            </label>
+
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={monitorSettings.syncIpByMac}
+                onChange={(event) =>
+                  onMonitorSettingsChange({
+                    ...monitorSettings,
+                    syncIpByMac: event.target.checked,
+                  })
+                }
+              />
+              <span>Atualizar IP automaticamente pelo MAC</span>
+            </label>
+
+            <div className="summary-card">
+              <strong>Ultima rodada</strong>
+              <p>{formatTimestamp(monitorSettings.lastRunAt)}</p>
+            </div>
+          </div>
+
           <button type="button" className="primary" onClick={onScan} disabled={isScanning}>
             {isScanning ? "Escaneando..." : "Executar varredura"}
           </button>
@@ -264,11 +376,28 @@ export function Sidebar({
         </section>
       )}
 
+      {activeTab === "insights" && (
+        <InsightsPanel
+          filters={searchFilters}
+          summary={summary}
+          results={filteredNodes}
+          onFiltersChange={onSearchFiltersChange}
+          onClearFilters={onClearSearchFilters}
+          onFocusNode={onFocusNode}
+        />
+      )}
+
       {activeTab === "projects" && (
         <section className="sidebar__panel">
           <div className="sidebar__panel-head">
             <h2>Projetos salvos</h2>
-            <p>Persistidos no backend SQLite.</p>
+            <p>Persistidos no backend SQLite e com rascunho local automatico.</p>
+          </div>
+
+          <div className="summary-card">
+            <strong>Auto-save local</strong>
+            <p>{workspaceLabel}</p>
+            <p>Ultimo rascunho: {formatTimestamp(lastAutoSavedAt)}</p>
           </div>
 
           <label className="field">
@@ -281,28 +410,81 @@ export function Sidebar({
             />
           </label>
 
-          <div className="asset-list">
-            {projects.length === 0 && <p className="empty-state">Nenhum projeto salvo no momento.</p>}
-            {projects.map((project) => (
-              <div
-                key={project.id}
-                className={clsx("project-card", { "is-active": currentProjectId === project.id })}
-              >
-                <div>
-                  <strong>{project.name}</strong>
-                  <span>{project.description || "Sem descricao"}</span>
-                  <small>{new Date(project.updatedAt).toLocaleString("pt-BR")}</small>
+          <div className="sidebar__section">
+            <div className="sidebar__section-head">
+              <h3>Historico local</h3>
+              <span>{localVersions.length}</span>
+            </div>
+
+            <div className="asset-list">
+              {localVersions.length === 0 && (
+                <p className="empty-state">As versoes locais aparecerao aqui automaticamente.</p>
+              )}
+
+              {localVersions.map((version) => (
+                <div key={version.id} className="project-card">
+                  <div>
+                    <strong>{version.label}</strong>
+                    <span>{formatTimestamp(version.savedAt)}</span>
+                    <small>{version.document.nodes.length} dispositivos</small>
+                  </div>
+                  <div className="project-card__actions">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() => onRestoreLocalVersion(version.id)}
+                      title="Restaurar versao local"
+                      aria-label={`Restaurar ${version.label}`}
+                    >
+                      <RotateCcw size={16} strokeWidth={2.1} />
+                    </button>
+                  </div>
                 </div>
-                <div className="project-card__actions">
-                  <button type="button" onClick={() => onOpenProject(project)}>
-                    Abrir
-                  </button>
-                  <button type="button" className="danger" onClick={() => onDeleteProject(project)}>
-                    Excluir
-                  </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sidebar__section">
+            <div className="sidebar__section-head">
+              <h3>Projetos no backend</h3>
+              <span>{projects.length}</span>
+            </div>
+
+            <div className="asset-list">
+              {projects.length === 0 && <p className="empty-state">Nenhum projeto salvo no momento.</p>}
+              {projects.map((project) => (
+                <div
+                  key={project.id}
+                  className={clsx("project-card", { "is-active": currentProjectId === project.id })}
+                >
+                  <div>
+                    <strong>{project.name}</strong>
+                    <span>{project.description || "Sem descricao"}</span>
+                    <small>{new Date(project.updatedAt).toLocaleString("pt-BR")}</small>
+                  </div>
+                  <div className="project-card__actions">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() => onOpenProject(project)}
+                      title="Abrir projeto"
+                      aria-label={`Abrir ${project.name}`}
+                    >
+                      <FolderOpen size={16} strokeWidth={2.1} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button danger"
+                      onClick={() => onDeleteProject(project)}
+                      title="Excluir projeto"
+                      aria-label={`Excluir ${project.name}`}
+                    >
+                      <Trash2 size={16} strokeWidth={2.1} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </section>
       )}

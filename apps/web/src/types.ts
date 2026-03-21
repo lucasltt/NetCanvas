@@ -2,7 +2,7 @@ import type { Edge, Node, Viewport } from "@xyflow/react";
 
 export type DeviceStatus = "active" | "inactive" | "warning" | "unknown";
 export type ThemeMode = "light" | "dark";
-export type SidebarTab = "library" | "scanner" | "projects";
+export type SidebarTab = "library" | "scanner" | "insights" | "projects";
 export type ExportKind = "png" | "svg" | "pdf" | "json";
 
 export type IconReference =
@@ -18,6 +18,7 @@ export interface RuntimeStatus {
   source?: string;
   lastSeen?: string;
   reachable?: boolean;
+  matchedBy?: "ip" | "mac";
 }
 
 export interface DiagramNodeData extends Record<string, unknown> {
@@ -103,6 +104,46 @@ export interface ScanOptions {
   timeoutMs: number;
   includeMdns: boolean;
   maxHosts: number;
+}
+
+export interface SearchFilters {
+  query: string;
+  deviceType: string;
+  status: DeviceStatus | "all";
+  location: string;
+  brand: string;
+}
+
+export interface MonitorSettings {
+  enabled: boolean;
+  intervalSec: number;
+  syncIpByMac: boolean;
+  lastRunAt?: string;
+}
+
+export interface DiagramSummaryMetric {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface DiagramSummary {
+  totalNodes: number;
+  matchedNodes: number;
+  activeNodes: number;
+  offlineNodes: number;
+  warningNodes: number;
+  withIpAddress: number;
+  withoutLocation: number;
+  groups: number;
+  byType: DiagramSummaryMetric[];
+}
+
+export interface LocalVersionSnapshot {
+  id: string;
+  savedAt: string;
+  label: string;
+  document: DiagramDocument;
 }
 
 export interface FlashMessage {
