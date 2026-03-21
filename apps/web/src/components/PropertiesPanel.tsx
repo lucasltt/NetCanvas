@@ -1,3 +1,4 @@
+import { Check, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   deviceCatalog,
@@ -399,11 +400,21 @@ export function PropertiesPanel({
       </div>
 
       <div className="properties__actions">
-        <button type="button" className="primary" onClick={() => onApply(selectedNode.id, draft)}>
-          Aplicar alteracoes
+        <button
+          type="button"
+          className="primary button-with-icon"
+          onClick={() => onApply(selectedNode.id, draft)}
+        >
+          <Check size={16} strokeWidth={2.1} />
+          <span>Aplicar alteracoes</span>
         </button>
-        <button type="button" className="danger" onClick={() => onDelete(selectedNode.id)}>
-          Remover do diagrama
+        <button
+          type="button"
+          className="danger button-with-icon"
+          onClick={() => onDelete(selectedNode.id)}
+        >
+          <Trash2 size={16} strokeWidth={2.1} />
+          <span>Remover do diagrama</span>
         </button>
       </div>
     </aside>

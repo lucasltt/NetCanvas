@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { FolderOpen, RotateCcw, Trash2 } from "lucide-react";
+import { Boxes, FolderOpen, RotateCcw, Search, Trash2, Wifi } from "lucide-react";
 import { useId } from "react";
 import { InsightsPanel } from "./InsightsPanel";
 import { deviceCatalog, findCatalogEntry } from "../lib/deviceCatalog";
@@ -105,28 +105,32 @@ export function Sidebar({
           className={clsx({ "is-active": activeTab === "library" })}
           onClick={() => onTabChange("library")}
         >
-          Biblioteca
+          <Boxes size={16} strokeWidth={2.1} />
+          <span>Biblioteca</span>
         </button>
         <button
           type="button"
           className={clsx({ "is-active": activeTab === "scanner" })}
           onClick={() => onTabChange("scanner")}
         >
-          Scanner
+          <Wifi size={16} strokeWidth={2.1} />
+          <span>Scanner</span>
         </button>
         <button
           type="button"
           className={clsx({ "is-active": activeTab === "insights" })}
           onClick={() => onTabChange("insights")}
         >
-          Visao
+          <Search size={16} strokeWidth={2.1} />
+          <span>Visao</span>
         </button>
         <button
           type="button"
           className={clsx({ "is-active": activeTab === "projects" })}
           onClick={() => onTabChange("projects")}
         >
-          Projetos
+          <FolderOpen size={16} strokeWidth={2.1} />
+          <span>Projetos</span>
         </button>
       </div>
 
@@ -428,7 +432,7 @@ export function Sidebar({
                     <span>{formatTimestamp(version.savedAt)}</span>
                     <small>{version.document.nodes.length} dispositivos</small>
                   </div>
-                  <div className="project-card__actions">
+                  <div className="project-card__actions project-card__actions--single">
                     <button
                       type="button"
                       className="icon-button"
@@ -462,7 +466,7 @@ export function Sidebar({
                     <span>{project.description || "Sem descricao"}</span>
                     <small>{new Date(project.updatedAt).toLocaleString("pt-BR")}</small>
                   </div>
-                  <div className="project-card__actions">
+                  <div className="project-card__actions project-card__actions--pair">
                     <button
                       type="button"
                       className="icon-button"
