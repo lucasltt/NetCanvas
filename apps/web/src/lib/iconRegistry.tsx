@@ -1,0 +1,38 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  Boxes,
+  Camera,
+  Cable,
+  Cpu,
+  Group,
+  Laptop,
+  Monitor,
+  Package,
+  Plug,
+  Printer,
+  Router,
+  Server,
+  Shield,
+  TabletSmartphone,
+  ToggleRight,
+  Wifi,
+} from "lucide-react";
+
+export const iconRegistry: Record<string, LucideIcon> = {
+  modem: Cable,
+  router: Router,
+  switch: Boxes,
+  computer: Monitor,
+  notebook: Laptop,
+  server: Server,
+  vm: TabletSmartphone,
+  raspberrypi: Cpu,
+  printer3d: Package,
+  iotswitch: ToggleRight,
+  iotsocket: Plug,
+  wifi: Wifi,
+  camera: Camera,
+  printer: Printer,
+  firewall: Shield,
+  group: Group,
+};

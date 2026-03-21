@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+apps/api/data/
+!apps/api/data/.gitkeep
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+

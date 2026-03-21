@@ -1,0 +1,29 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      APP_PORT: 4000
+      APP_HOST: 0.0.0.0
+      APP_DATA_DIR: /app/data
+      APP_SECRET_KEY: change-this-in-production
+      APP_API_TOKEN: ""
+    volumes:
+      - api-data:/app/data
+    ports:
+      - "4000:4000"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  api-data:
