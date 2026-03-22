@@ -1,5 +1,7 @@
 export type DeviceStatus = "active" | "inactive" | "warning" | "unknown";
 export type ThemeMode = "light" | "dark";
+export type LinkType = "ethernet" | "fiber" | "wifi" | "vpn" | "serial" | "power";
+export type LinkMode = "access" | "trunk" | "uplink" | "lan" | "wan";
 
 export type IconReference =
   | { kind: "preset"; value: string }
@@ -14,6 +16,10 @@ export interface DeviceRuntimeStatus {
   source?: string;
   lastSeen?: string;
   reachable?: boolean;
+  matchedBy?: "ip" | "mac";
+  profileConfidence?: number;
+  services?: string[];
+  openPorts?: number[];
 }
 
 export interface DiagramNodeData {
@@ -63,6 +69,21 @@ export interface DiagramEdge {
   type?: string;
   animated?: boolean;
   style?: Record<string, unknown>;
+  data?: DiagramEdgeData;
+}
+
+export interface DiagramEdgeData {
+  label?: string;
+  sourcePort?: string;
+  targetPort?: string;
+  linkType: LinkType;
+  cableType?: string;
+  speed?: string;
+  poe?: boolean;
+  mode?: LinkMode;
+  notes?: string;
+  color?: string;
+  animated?: boolean;
 }
 
 export interface ViewportState {
@@ -109,6 +130,11 @@ export interface ScanDevice {
   macAddress?: string;
   vendorHint?: string;
   typeHint?: string;
+  profileConfidence?: number;
+  profileSummary?: string;
+  suggestedLabel?: string;
+  openPorts?: number[];
+  serviceHints?: string[];
   discoverySources: string[];
   lastSeen: string;
   reachable: boolean;

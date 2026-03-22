@@ -43,7 +43,11 @@ function encryptDocument(document: DiagramDocument): DiagramDocument {
     metadata: { ...document.metadata },
     customIcons: document.customIcons.map((icon) => ({ ...icon })),
     viewport: { ...document.viewport },
-    edges: document.edges.map((edge) => ({ ...edge })),
+    edges: document.edges.map((edge) => ({
+      ...edge,
+      style: edge.style ? { ...edge.style } : undefined,
+      data: edge.data ? { ...edge.data } : undefined,
+    })),
     nodes: document.nodes.map((node) => {
       const next = cloneNode(node);
       if (next.data.credentials?.username) {
@@ -69,7 +73,11 @@ function decryptDocument(document: DiagramDocument): DiagramDocument {
     metadata: { ...document.metadata },
     customIcons: document.customIcons.map((icon) => ({ ...icon })),
     viewport: { ...document.viewport },
-    edges: document.edges.map((edge) => ({ ...edge })),
+    edges: document.edges.map((edge) => ({
+      ...edge,
+      style: edge.style ? { ...edge.style } : undefined,
+      data: edge.data ? { ...edge.data } : undefined,
+    })),
     nodes: document.nodes.map((node) => {
       const next = cloneNode(node);
       if (next.data.credentials?.username) {
@@ -302,6 +310,15 @@ export function ensureSeedProject() {
         target: "switch-1",
         label: "Trunk 1G",
         type: "smoothstep",
+        data: {
+          linkType: "ethernet",
+          mode: "trunk",
+          speed: "1 Gbps",
+          cableType: "Cat6",
+          sourcePort: "LAN1",
+          targetPort: "Gi1/0/1",
+          color: "#53d1b6",
+        },
       },
       {
         id: "edge-sc",
@@ -309,6 +326,16 @@ export function ensureSeedProject() {
         target: "camera-1",
         label: "VLAN 20",
         type: "smoothstep",
+        data: {
+          linkType: "ethernet",
+          mode: "access",
+          speed: "100 Mbps",
+          cableType: "Cat5e",
+          poe: true,
+          sourcePort: "Gi1/0/8",
+          targetPort: "PoE",
+          color: "#53d1b6",
+        },
       },
       {
         id: "edge-sw",
@@ -316,6 +343,16 @@ export function ensureSeedProject() {
         target: "wifi-1",
         label: "PoE",
         type: "smoothstep",
+        data: {
+          linkType: "ethernet",
+          mode: "access",
+          speed: "1 Gbps",
+          cableType: "Cat6",
+          poe: true,
+          sourcePort: "Gi1/0/12",
+          targetPort: "WAN",
+          color: "#53d1b6",
+        },
       },
     ],
   };

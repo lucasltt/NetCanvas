@@ -1,10 +1,12 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { I18nProvider } from "./i18n/provider";
 
 ReactDOM.createRoot(document.getElementById("app")!).render(
   <React.StrictMode>
-    <App />
+    <I18nProvider initialLocale="pt-BR">
+      <App />
+    </I18nProvider>
   </React.StrictMode>,
 );
-

@@ -4,6 +4,8 @@ export type DeviceStatus = "active" | "inactive" | "warning" | "unknown";
 export type ThemeMode = "light" | "dark";
 export type SidebarTab = "library" | "scanner" | "insights" | "projects";
 export type ExportKind = "png" | "svg" | "pdf" | "json";
+export type LinkType = "ethernet" | "fiber" | "wifi" | "vpn" | "serial" | "power";
+export type LinkMode = "access" | "trunk" | "uplink" | "lan" | "wan";
 
 export type IconReference =
   | { kind: "preset"; value: string }
@@ -19,6 +21,9 @@ export interface RuntimeStatus {
   lastSeen?: string;
   reachable?: boolean;
   matchedBy?: "ip" | "mac";
+  profileConfidence?: number;
+  services?: string[];
+  openPorts?: number[];
 }
 
 export interface DiagramNodeData extends Record<string, unknown> {
@@ -44,7 +49,22 @@ export interface DiagramNodeData extends Record<string, unknown> {
 }
 
 export type DiagramNode = Node<DiagramNodeData, "deviceNode" | "groupNode">;
-export type DiagramEdge = Edge;
+
+export interface DiagramEdgeData extends Record<string, unknown> {
+  label?: string;
+  sourcePort?: string;
+  targetPort?: string;
+  linkType: LinkType;
+  cableType?: string;
+  speed?: string;
+  poe?: boolean;
+  mode?: LinkMode;
+  notes?: string;
+  color?: string;
+  animated?: boolean;
+}
+
+export type DiagramEdge = Edge<DiagramEdgeData>;
 
 export interface CustomIconAsset {
   id: string;
@@ -84,6 +104,11 @@ export interface ScanDevice {
   macAddress?: string;
   vendorHint?: string;
   typeHint?: string;
+  profileConfidence?: number;
+  profileSummary?: string;
+  suggestedLabel?: string;
+  openPorts?: number[];
+  serviceHints?: string[];
   discoverySources: string[];
   lastSeen: string;
   reachable: boolean;

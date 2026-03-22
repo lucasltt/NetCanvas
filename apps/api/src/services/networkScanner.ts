@@ -44,12 +44,57 @@ function isLikelyPhysicalInterface(name: string) {
 }
 
 const vendorByMacPrefix: Record<string, string> = {
+  "24:5A:4C": "Ubiquiti",
   "28:CD:C1": "Raspberry Pi",
   "2C:CF:67": "Raspberry Pi",
+  "48:8F:5A": "MikroTik",
+  "50:C7:BF": "TP-Link",
+  "68:72:51": "Ubiquiti",
   "B8:27:EB": "Raspberry Pi",
+  "CC:2D:E0": "MikroTik",
+  "D4:CA:6D": "MikroTik",
   "D8:3A:DD": "Raspberry Pi",
   "DC:A6:32": "Raspberry Pi",
   "E4:5F:01": "Raspberry Pi",
+  "F4:92:BF": "Ubiquiti",
+};
+
+const serviceByPort: Record<number, string> = {
+  22: "SSH",
+  53: "DNS",
+  80: "HTTP",
+  443: "HTTPS",
+  445: "SMB",
+  515: "LPD",
+  554: "RTSP",
+  631: "IPP",
+  1883: "MQTT",
+  3389: "RDP",
+  5000: "NAS",
+  8080: "HTTP alt",
+  8291: "WinBox",
+  8443: "HTTPS alt",
+  8728: "API MikroTik",
+  8729: "API MikroTik TLS",
+  8883: "MQTT TLS",
+  9100: "JetDirect",
+  32400: "Plex",
+};
+
+const deviceTypeLabels: Record<string, string> = {
+  modem: "Modem",
+  router: "Roteador",
+  switch: "Switch",
+  computer: "Computador",
+  server: "Servidor",
+  raspberrypi: "Raspberry Pi",
+  wifi: "Wi-Fi",
+  camera: "Câmera IP",
+  printer: "Impressora",
+  printer3d: "Impressora 3D",
+  iotswitch: "Interruptor IoT",
+  iotsocket: "Tomada IoT",
+  firewall: "Firewall",
 };
 
 function getVendorHint(macAddress?: string) {
@@ -196,7 +241,27 @@ async function probePort(ipAddress: string, port: number, timeoutMs: number) {
 }
 
 async function probeCommonPorts(ipAddress: string, timeoutMs: number) {
-  const ports = [22, 53, 80, 443, 515, 554, 631, 1883, 8080, 8291, 8728, 8729, 8883, 9100];
+  const ports = [
+    22,
+    53,
+    80,
+    443,
+    445,
+    515,
+    554,
+    631,
+    1883,
+    3389,
+    5000,
+    8080,
+    8291,
+    8443,
+    8728,
+    8729,
+    8883,
+    9100,
+    32400,
+  ];
   const results = await Promise.all(
     ports.map(async (port) => ({
       port,
@@ -207,28 +272,99 @@ async function probeCommonPorts(ipAddress: string, timeoutMs: number) {
   return results.filter((item) => item.open).map((item) => item.port);
 }
 
-function inferType(input: {
+function uniqueStrings(values: Array<string | undefined>) {
+  return [...new Set(values.filter((value): value is string => Boolean(value)).map((value) => value.trim()))];
+}
+
+function normalizeHostname(hostname?: string) {
+  return hostname?.replace(/\.$/, "");
+}
+
+function prettifyHostname(hostname?: string) {
+  const base = normalizeHostname(hostname)?.split(".")[0];
+  if (!base) {
+    return undefined;
+  }
+
+  const cleaned = base.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleaned) {
+    return undefined;
+  }
+
+  return cleaned
+    .split(" ")
+    .map((token) =>
+      token.length <= 3 ? token.toUpperCase() : `${token[0].toUpperCase()}${token.slice(1)}`,
+    )
+    .join(" ");
+}
+
+function buildSuggestedLabel(typeHint: string, hostname?: string, vendorHint?: string) {
+  const hostLabel = prettifyHostname(hostname);
+  if (hostLabel) {
+    return hostLabel;
+  }
+
+  const typeLabel = deviceTypeLabels[typeHint] ?? "Dispositivo";
+  if (vendorHint) {
+    return `${typeLabel} ${vendorHint}`;
+  }
+
+  return typeLabel;
+}
+
+function calculateConfidence(bestScore: number, secondScore: number) {
+  const base =
+    bestScore >= 95
+      ? 0.94
+      : bestScore >= 75
+        ? 0.84
+        : bestScore >= 55
+          ? 0.74
+          : bestScore >= 35
+            ? 0.62
+            : 0.48;
+
+  const delta = bestScore - secondScore;
+  const adjusted =
+    delta >= 30 ? base + 0.06 : delta >= 15 ? base + 0.03 : delta <= 5 ? base - 0.08 : base;
+
+  return Number(Math.min(0.99, Math.max(0.35, adjusted)).toFixed(2));
+}
+
+function inferDeviceProfile(input: {
   ipAddress: string;
   hostname?: string;
   mdnsSource?: string;
   openPorts?: number[];
   vendorHint?: string;
 }) {
-  const normalized = input.hostname?.toLowerCase() ?? "";
+  const normalized = normalizeHostname(input.hostname)?.toLowerCase() ?? "";
   const mdnsSource = input.mdnsSource?.toLowerCase() ?? "";
   const openPorts = input.openPorts ?? [];
   const vendorHint = input.vendorHint?.toLowerCase() ?? "";
   const isLikelyGatewayIp = /\.(1|254)$/.test(input.ipAddress);
+  const serviceHints = uniqueStrings(openPorts.map((port) => serviceByPort[port]));
+  const scores = new Map<string, number>([["computer", 12]]);
+  const reasons = new Map<string, string[]>();
 
-  if (
-    normalized.includes("camera") ||
-    normalized.includes("cam") ||
-    normalized.includes("hik") ||
-    normalized.includes("dahua") ||
-    normalized.includes("reolink") ||
-    openPorts.includes(554)
-  ) {
-    return "camera";
+  const addScore = (type: string, score: number, reason: string) => {
+    scores.set(type, (scores.get(type) ?? 0) + score);
+    const current = reasons.get(type) ?? [];
+    if (!current.includes(reason)) {
+      current.push(reason);
+      reasons.set(type, current);
+    }
+  };
+
+  if (normalized.includes("camera") || normalized.includes("cam") || normalized.includes("hik")) {
+    addScore("camera", 60, "nome compatível com câmera");
+  }
+  if (normalized.includes("dahua") || normalized.includes("reolink")) {
+    addScore("camera", 48, "fabricante típico de câmera");
+  }
+  if (openPorts.includes(554)) {
+    addScore("camera", 50, "RTSP aberto");
   }
 
   if (
@@ -239,20 +375,22 @@ function inferType(input: {
     normalized.includes("mainsail") ||
     normalized.includes("fluidd")
   ) {
-    return "printer3d";
+    addScore("printer3d", 70, "nome compatível com impressão 3D");
   }
 
   if (
     normalized.includes("printer") ||
     normalized.includes("epson") ||
     normalized.includes("brother") ||
-    normalized.includes("hp") ||
-    mdnsSource.includes("printer") ||
-    openPorts.includes(9100) ||
-    openPorts.includes(631) ||
-    openPorts.includes(515)
+    normalized.includes("laserjet") ||
+    normalized.includes("officejet") ||
+    normalized.includes("deskjet") ||
+    mdnsSource.includes("printer")
   ) {
-    return "printer";
+    addScore("printer", 56, "nome ou mDNS de impressão");
+  }
+  if (openPorts.includes(9100) || openPorts.includes(631) || openPorts.includes(515)) {
+    addScore("printer", 64, "portas típicas de impressão");
   }
 
   if (
@@ -260,53 +398,63 @@ function inferType(input: {
     normalized.includes("raspberry") ||
     normalized.includes("pi-hole") ||
     normalized.includes("octopi") ||
-    vendorHint.includes("raspberry pi") ||
-    normalized.includes("dietpi")
+    normalized.includes("dietpi") ||
+    vendorHint.includes("raspberry pi")
   ) {
-    return "raspberrypi";
+    addScore("raspberrypi", 70, "pistas fortes de Raspberry Pi");
+  }
+  if (openPorts.includes(22) && (normalized.includes("pi") || openPorts.includes(53))) {
+    addScore("raspberrypi", 34, "SSH com perfil comum de Pi");
   }
 
   if (
     normalized.includes("shelly") ||
     normalized.includes("sonoff") ||
     normalized.includes("interruptor") ||
-    normalized.includes("light-switch") ||
+    normalized.includes("switchwall") ||
     normalized.includes("wall-switch") ||
     normalized.includes("relay")
   ) {
-    return "iotswitch";
+    addScore("iotswitch", 68, "nome compatível com interruptor inteligente");
   }
 
   if (
     normalized.includes("tapo") ||
     normalized.includes("plug") ||
     normalized.includes("tomada") ||
-    normalized.includes("socket") ||
-    openPorts.includes(1883) ||
-    openPorts.includes(8883)
+    normalized.includes("socket")
   ) {
-    return "iotsocket";
+    addScore("iotsocket", 68, "nome compatível com tomada inteligente");
+  }
+  if (openPorts.includes(1883) || openPorts.includes(8883)) {
+    addScore("iotsocket", 30, "MQTT encontrado");
+    addScore("iotswitch", 30, "MQTT encontrado");
+  }
+
+  if (normalized.includes("modem") || normalized.includes("ont") || normalized.includes("fiberhome")) {
+    addScore("modem", 58, "nome típico de modem/ONT");
   }
 
   if (
     normalized.includes("router") ||
     normalized.includes("gateway") ||
     normalized.includes("mikrotik") ||
-    normalized.includes("forti") ||
     normalized.includes("deco") ||
     normalized.includes("archer") ||
     normalized.includes("er605") ||
     normalized.includes("udm") ||
-    normalized.includes("dream") ||
-    normalized.includes("pfsense") ||
-    normalized.includes("opnsense") ||
-    openPorts.includes(8728) ||
-    openPorts.includes(8729) ||
-    openPorts.includes(8291) ||
-    (openPorts.includes(53) && (openPorts.includes(80) || openPorts.includes(443))) ||
-    (isLikelyGatewayIp && (openPorts.includes(80) || openPorts.includes(443)))
+    normalized.includes("dream")
   ) {
-    return "router";
+    addScore("router", 56, "nome compatível com roteador");
+  }
+  if (openPorts.includes(8728) || openPorts.includes(8729) || openPorts.includes(8291)) {
+    addScore("router", 74, "serviços típicos de MikroTik");
+  }
+  if ((openPorts.includes(53) && (openPorts.includes(80) || openPorts.includes(443))) || isLikelyGatewayIp) {
+    addScore("router", 34, "combinação de gateway e serviços de borda");
+  }
+  if (vendorHint.includes("mikrotik") || vendorHint.includes("tp-link") || vendorHint.includes("ubiquiti")) {
+    addScore("router", 22, `fabricante ${input.vendorHint}`);
   }
 
   if (
@@ -316,7 +464,10 @@ function inferType(input: {
     normalized.includes("sg2") ||
     normalized.includes("poe")
   ) {
-    return "switch";
+    addScore("switch", 56, "nome compatível com switch");
+  }
+  if (vendorHint.includes("mikrotik") && normalized.includes("crs")) {
+    addScore("switch", 30, "linha CRS da MikroTik");
   }
 
   if (
@@ -326,7 +477,19 @@ function inferType(input: {
     normalized.includes("eap") ||
     normalized.includes("mesh")
   ) {
-    return "wifi";
+    addScore("wifi", 58, "nome compatível com Wi-Fi/AP");
+  }
+  if (vendorHint.includes("ubiquiti") || vendorHint.includes("tp-link")) {
+    addScore("wifi", 12, `fabricante ${input.vendorHint}`);
+  }
+
+  if (
+    normalized.includes("forti") ||
+    normalized.includes("firewall") ||
+    normalized.includes("pfsense") ||
+    normalized.includes("opnsense")
+  ) {
+    addScore("firewall", 70, "nome compatível com firewall");
   }
 
   if (
@@ -336,17 +499,39 @@ function inferType(input: {
     normalized.includes("synology") ||
     normalized.includes("qnap")
   ) {
-    return "server";
+    addScore("server", 62, "nome compatível com servidor/NAS");
+  }
+  if (openPorts.includes(445) || openPorts.includes(5000) || openPorts.includes(32400)) {
+    addScore("server", 28, "serviços comuns de servidor/NAS");
   }
 
-  if (openPorts.includes(22) && normalized.includes("pi")) return "raspberrypi";
-  if (openPorts.includes(53) && (normalized.includes("dns") || normalized.includes("pihole"))) return "raspberrypi";
-  if (openPorts.includes(9100) || openPorts.includes(631) || openPorts.includes(515)) return "printer";
-  if (openPorts.includes(554)) return "camera";
-  if (openPorts.includes(53) && (openPorts.includes(80) || openPorts.includes(443))) return "router";
-  if (openPorts.includes(80) || openPorts.includes(443)) return "computer";
+  if (openPorts.includes(3389)) {
+    addScore("computer", 22, "RDP aberto");
+  }
+  if (openPorts.includes(80) || openPorts.includes(443)) {
+    addScore("computer", 14, "painel web disponível");
+  }
+  if (serviceHints.length > 0) {
+    addScore("computer", 6, `serviços visíveis: ${serviceHints.slice(0, 2).join(", ")}`);
+  }
 
-  return "computer";
+  const ranking = [...scores.entries()].sort((left, right) => right[1] - left[1]);
+  const [typeHint, bestScore] = ranking[0] ?? ["computer", 12];
+  const secondScore = ranking[1]?.[1] ?? 0;
+  const profileConfidence = calculateConfidence(bestScore, secondScore);
+  const topReasons = (reasons.get(typeHint) ?? []).slice(0, 2);
+  const summaryParts = [...topReasons];
+  if (serviceHints.length > 0) {
+    summaryParts.push(`serviços: ${serviceHints.join(", ")}`);
+  }
+
+  return {
+    typeHint,
+    profileConfidence,
+    profileSummary: summaryParts.join(". "),
+    serviceHints,
+    suggestedLabel: buildSuggestedLabel(typeHint, input.hostname, input.vendorHint),
+  };
 }
 
 async function collectMdns(timeoutMs: number) {
@@ -451,6 +636,7 @@ export async function scanNetwork(options: {
     const openPorts = reachable
       ? await probeCommonPorts(ipAddress, Math.min(Math.max(120, options.timeoutMs / 2), 250))
       : [];
+    const profile = inferDeviceProfile({ ipAddress, hostname, mdnsSource, openPorts, vendorHint });
     const sources = new Set<string>(reachable ? ["ping"] : []);
     if (macAddress) sources.add("arp");
     if (mdnsResults.has(ipAddress)) sources.add(mdnsResults.get(ipAddress)?.source ?? "mDNS");
@@ -464,7 +650,12 @@ export async function scanNetwork(options: {
       hostname,
       macAddress,
       vendorHint,
-      typeHint: inferType({ ipAddress, hostname, mdnsSource, openPorts, vendorHint }),
+      typeHint: profile.typeHint,
+      profileConfidence: profile.profileConfidence,
+      profileSummary: profile.profileSummary,
+      suggestedLabel: profile.suggestedLabel,
+      openPorts,
+      serviceHints: profile.serviceHints,
       discoverySources: [...sources],
       lastSeen: now,
       reachable,

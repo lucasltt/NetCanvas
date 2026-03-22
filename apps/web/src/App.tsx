@@ -19,10 +19,13 @@ import {
   saveProject,
   setStoredApiToken,
 } from "./api/client";
+import { ConnectionPropertiesPanel } from "./components/ConnectionPropertiesPanel";
 import { DiagramCanvas } from "./components/DiagramCanvas";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
+import { createDefaultEdgeData, decorateEdge } from "./lib/edgePresentation";
+import { useI18n } from "./i18n/provider";
 import {
   buildNodeFromCatalog,
   buildNodeFromScan,
@@ -45,6 +48,7 @@ import {
 import type {
   DiagramDocument,
   DiagramEdge,
+  DiagramEdgeData,
   DiagramNode,
   DiagramNodeData,
   FlashMessage,
@@ -79,6 +83,7 @@ const defaultMonitorSettings: MonitorSettings = {
 };
 
 const APP_VERSION = "v0.1.0";
+const BLANK_DOCUMENT_NAME = createBlankDocument().metadata.name;
 
 function useUndoableDocument(initialDocument: DiagramDocument) {
   const [state, setState] = useState<UndoState>({
@@ -176,25 +181,39 @@ function hasMeaningfulDiagramContent(document: DiagramDocument) {
     document.nodes.length > 0 ||
     document.edges.length > 0 ||
     document.customIcons.length > 0 ||
-    document.metadata.name !== "Projeto sem titulo"
+    document.metadata.name !== BLANK_DOCUMENT_NAME
   );
 }
 
-function createVersionLabel(projectName: string, savedAt: string, kind: "auto" | "manual" = "auto") {
-  const dateLabel = new Date(savedAt).toLocaleString("pt-BR");
-  return `${kind === "manual" ? "Salvo" : "Auto-save"} - ${projectName} - ${dateLabel}`;
+function createVersionLabel(
+  projectName: string,
+  savedAt: string,
+  formatDateTime: (value?: string) => string,
+  t: (key: string, params?: Record<string, string | number>) => string,
+  kind: "auto" | "manual" = "auto",
+) {
+  const dateLabel = formatDateTime(savedAt);
+  return t(kind === "manual" ? "app.manualSaveVersion" : "app.autoSaveVersion", {
+    project: projectName,
+    date: dateLabel,
+  });
 }
 
-function formatSavedLabel(lastSavedAt?: string, lastAutoSavedAt?: string) {
+function formatSavedLabel(
+  lastSavedAt: string | undefined,
+  lastAutoSavedAt: string | undefined,
+  formatDateTime: (value?: string) => string,
+  t: (key: string, params?: Record<string, string | number>) => string,
+) {
   if (lastSavedAt) {
-    return `Ultimo salvamento: ${new Date(lastSavedAt).toLocaleString("pt-BR")}`;
+    return t("app.lastSaved", { date: formatDateTime(lastSavedAt) });
   }
 
   if (lastAutoSavedAt) {
-    return `Rascunho local: ${new Date(lastAutoSavedAt).toLocaleString("pt-BR")}`;
+    return t("app.localDraft", { date: formatDateTime(lastAutoSavedAt) });
   }
 
-  return "Ainda sem salvamento";
+  return t("common.notSavedYet");
 }
 
 function mergeScanResultsIntoDocument(
@@ -234,6 +253,9 @@ function mergeScanResultsIntoDocument(
               ...node.data.runtime,
               reachable: false,
               matchedBy: undefined,
+              profileConfidence: undefined,
+              services: undefined,
+              openPorts: undefined,
             },
           },
         };
@@ -253,6 +275,9 @@ function mergeScanResultsIntoDocument(
             lastSeen: match.lastSeen,
             reachable: match.reachable,
             matchedBy: matchByMac ? ("mac" as const) : ("ip" as const),
+            profileConfidence: match.profileConfidence,
+            services: match.serviceHints,
+            openPorts: match.openPorts,
           },
         },
       };
@@ -261,6 +286,7 @@ function mergeScanResultsIntoDocument(
 }
 
 function AppShell() {
+  const { t, formatDateTime } = useI18n();
   const {
     diagram,
     mutate,
@@ -273,6 +299,7 @@ function AppShell() {
   } = useUndoableDocument(createBlankDocument());
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string>();
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string>();
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("library");
   const [scanOptions, setScanOptions] = useState<ScanOptions>({
     cidr: "192.168.1.0/24",
@@ -308,14 +335,21 @@ function AppShell() {
     () => diagram.nodes.find((node) => node.id === selectedNodeId),
     [diagram.nodes, selectedNodeId],
   );
+  const selectedEdge = useMemo(
+    () => diagram.edges.find((edge) => edge.id === selectedEdgeId),
+    [diagram.edges, selectedEdgeId],
+  );
 
   const workspaceKey = useMemo(
     () => buildWorkspaceKey(currentProjectId, draftSessionId),
     [currentProjectId, draftSessionId],
   );
   const workspaceLabel = useMemo(
-    () => (currentProjectId ? `Projeto atual: ${diagram.metadata.name}` : `Rascunho local: ${diagram.metadata.name}`),
-    [currentProjectId, diagram.metadata.name],
+    () =>
+      currentProjectId
+        ? t("sidebar.projects.workspaceCurrent", { name: diagram.metadata.name })
+        : t("sidebar.projects.workspaceDraft", { name: diagram.metadata.name }),
+    [currentProjectId, diagram.metadata.name, t],
   );
   const diagramSignature = useMemo(() => JSON.stringify(diagram), [diagram]);
 
@@ -332,7 +366,10 @@ function AppShell() {
 
   const canvasDocument = useMemo(() => {
     if (!filtersActive) {
-      return diagram;
+      return {
+        ...diagram,
+        edges: diagram.edges.map((edge) => decorateEdge(edge)),
+      };
     }
 
     return {
@@ -342,7 +379,7 @@ function AppShell() {
         hidden: !matchingNodeIds.has(node.id),
         selected: matchingNodeIds.has(node.id) ? node.selected : false,
       })),
-      edges: diagram.edges.map((edge) => ({
+      edges: diagram.edges.map((edge) => decorateEdge({
         ...edge,
         hidden: !(matchingNodeIds.has(edge.source) && matchingNodeIds.has(edge.target)),
       })),
@@ -360,8 +397,8 @@ function AppShell() {
     ).length;
   }, [diagram.edges, filtersActive, matchingNodeIds]);
   const toolbarSavedLabel = useMemo(
-    () => formatSavedLabel(diagram.metadata.lastSavedAt, lastAutoSavedAt),
-    [diagram.metadata.lastSavedAt, lastAutoSavedAt],
+    () => formatSavedLabel(diagram.metadata.lastSavedAt, lastAutoSavedAt, formatDateTime, t),
+    [diagram.metadata.lastSavedAt, formatDateTime, lastAutoSavedAt, t],
   );
 
   useEffect(() => {
@@ -389,6 +426,8 @@ function AppShell() {
     setLastAutoSavedAt(restoredWorkspace.savedAt);
     lastPersistedSignatureRef.current = JSON.stringify(restoredWorkspace.document);
     replace(structuredClone(restoredWorkspace.document), false);
+    setSelectedNodeId(undefined);
+    setSelectedEdgeId(undefined);
   }, [replace]);
 
   const setMessage = useCallback((tone: FlashMessage["tone"], text: string) => {
@@ -405,9 +444,9 @@ function AppShell() {
         replace(structuredClone(items[0].document), false);
       }
     } catch (error) {
-      setMessage("error", error instanceof Error ? error.message : "Nao foi possivel listar projetos.");
+      setMessage("error", error instanceof Error ? error.message : t("app.listProjectsError"));
     }
-  }, [currentProjectId, replace, setMessage]);
+  }, [currentProjectId, replace, setMessage, t]);
 
   useEffect(() => {
     refreshProjects();
@@ -423,9 +462,9 @@ function AppShell() {
         }
       })
       .catch(() => {
-        setMessage("warning", "Interfaces locais nao puderam ser detectadas automaticamente.");
+        setMessage("warning", t("app.interfacesDetectError"));
       });
-  }, [refreshProjects, setMessage]);
+  }, [refreshProjects, setMessage, t]);
 
   useEffect(() => {
     if (selectedNodeId && !diagram.nodes.some((node) => node.id === selectedNodeId)) {
@@ -434,10 +473,31 @@ function AppShell() {
   }, [diagram.nodes, selectedNodeId]);
 
   useEffect(() => {
+    if (selectedEdgeId && !diagram.edges.some((edge) => edge.id === selectedEdgeId)) {
+      setSelectedEdgeId(undefined);
+    }
+  }, [diagram.edges, selectedEdgeId]);
+
+  useEffect(() => {
     if (selectedNodeId && filtersActive && !matchingNodeIds.has(selectedNodeId)) {
       setSelectedNodeId(undefined);
     }
   }, [filtersActive, matchingNodeIds, selectedNodeId]);
+
+  useEffect(() => {
+    if (
+      selectedEdgeId &&
+      filtersActive &&
+      !diagram.edges.some(
+        (edge) =>
+          edge.id === selectedEdgeId &&
+          matchingNodeIds.has(edge.source) &&
+          matchingNodeIds.has(edge.target),
+      )
+    ) {
+      setSelectedEdgeId(undefined);
+    }
+  }, [diagram.edges, filtersActive, matchingNodeIds, selectedEdgeId]);
 
   useEffect(() => {
     const draftRecord = loadDraftRecord(workspaceKey);
@@ -466,6 +526,7 @@ function AppShell() {
     lastPersistedSignatureRef.current = JSON.stringify(draftRecord.document);
     replace(structuredClone(draftRecord.document), false);
     setSelectedNodeId(undefined);
+    setSelectedEdgeId(undefined);
   }, [workspaceKey, replace]);
 
   useEffect(() => {
@@ -498,7 +559,7 @@ function AppShell() {
       const nextVersions = saveVersionSnapshot(workspaceKey, {
         id: crypto.randomUUID(),
         savedAt,
-        label: createVersionLabel(diagram.metadata.name, savedAt),
+        label: createVersionLabel(diagram.metadata.name, savedAt, formatDateTime, t),
         document: structuredClone(diagram),
       });
       lastVersionSignatureRef.current = diagramSignature;
@@ -507,7 +568,16 @@ function AppShell() {
     }, 1200);
 
     return () => window.clearTimeout(timer);
-  }, [currentProjectId, diagram, diagram.metadata.name, diagramSignature, draftSessionId, workspaceKey]);
+  }, [
+    currentProjectId,
+    diagram,
+    diagram.metadata.name,
+    diagramSignature,
+    draftSessionId,
+    formatDateTime,
+    t,
+    workspaceKey,
+  ]);
 
   const handleNodesChange = useCallback(
     (changes: NodeChange<DiagramNode>[]) => {
@@ -524,7 +594,7 @@ function AppShell() {
   );
 
   const handleEdgesChange = useCallback(
-    (changes: EdgeChange[]) => {
+    (changes: EdgeChange<DiagramEdge>[]) => {
       const hasRemoval = changes.some((change) => change.type === "remove");
       mutate(
         (current) => ({
@@ -540,23 +610,25 @@ function AppShell() {
   const handleConnect = useCallback(
     (connection: Connection) => {
       mutate(
-        (current) => ({
-          ...current,
-          edges: addEdge(
-            {
-              ...connection,
-              id: crypto.randomUUID(),
-              type: "smoothstep",
-              label: "Link",
-              style: { stroke: "#53d1b6", strokeWidth: 2 },
-            },
-            current.edges,
-          ),
-        }),
+        (current) => {
+          const nextEdge = decorateEdge({
+            ...connection,
+            id: crypto.randomUUID(),
+            type: "smoothstep",
+            label: t("app.linkLabel"),
+            data: createDefaultEdgeData(),
+            style: { stroke: "#53d1b6", strokeWidth: 2 },
+          } as DiagramEdge);
+
+          return {
+            ...current,
+            edges: addEdge<DiagramEdge>(nextEdge, current.edges),
+          };
+        },
         true,
       );
     },
-    [mutate],
+    [mutate, t],
   );
 
   const handleDrop = useCallback(
@@ -605,6 +677,7 @@ function AppShell() {
 
   const handleSelectionChange = useCallback((params: OnSelectionChangeParams) => {
     setSelectedNodeId(params.nodes[0]?.id);
+    setSelectedEdgeId(params.edges[0]?.id);
   }, []);
 
   const handleNodeDragStart = useCallback(() => {
@@ -637,9 +710,9 @@ function AppShell() {
         }),
         true,
       );
-      setMessage("success", "Dispositivo atualizado.");
+      setMessage("success", t("app.deviceUpdated"));
     },
-    [mutate, setMessage],
+    [mutate, setMessage, t],
   );
 
   const handlePreviewNode = useCallback(
@@ -666,6 +739,51 @@ function AppShell() {
         true,
       );
       setSelectedNodeId(undefined);
+    },
+    [mutate],
+  );
+
+  const handlePreviewEdge = useCallback(
+    (edgeId: string, data: DiagramEdgeData) => {
+      mutate(
+        (current) => ({
+          ...current,
+          edges: current.edges.map((edge) =>
+            edge.id === edgeId ? decorateEdge({ ...edge, data }) : edge,
+          ),
+        }),
+        false,
+      );
+    },
+    [mutate],
+  );
+
+  const handleApplyEdge = useCallback(
+    (edgeId: string, data: DiagramEdgeData) => {
+      mutate(
+        (current) => ({
+          ...current,
+          edges: current.edges.map((edge) =>
+            edge.id === edgeId ? decorateEdge({ ...edge, data }) : edge,
+          ),
+        }),
+        true,
+      );
+      setMessage("success", t("app.linkUpdated"));
+    },
+    [mutate, setMessage, t],
+  );
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      mutate(
+        (current) => ({
+          ...current,
+          edges: current.edges.filter((edge) => edge.id !== edgeId),
+        }),
+        true,
+      );
+      setSelectedEdgeId(undefined);
     },
     [mutate],
   );
@@ -715,7 +833,7 @@ function AppShell() {
       const nextVersions = saveVersionSnapshot(nextWorkspaceKey, {
         id: crypto.randomUUID(),
         savedAt,
-        label: createVersionLabel(project.document.metadata.name, savedAt, "manual"),
+        label: createVersionLabel(project.document.metadata.name, savedAt, formatDateTime, t, "manual"),
         document: structuredClone(project.document),
       });
 
@@ -727,9 +845,9 @@ function AppShell() {
       setLastAutoSavedAt(savedAt);
       replace(structuredClone(project.document), false);
       await refreshProjects();
-      setMessage("success", "Projeto salvo com sucesso.");
+      setMessage("success", t("app.saveSuccess"));
     } catch (error) {
-      setMessage("error", error instanceof Error ? error.message : "Falha ao salvar projeto.");
+      setMessage("error", error instanceof Error ? error.message : t("app.saveError"));
     } finally {
       setIsSaving(false);
     }
@@ -740,6 +858,8 @@ function AppShell() {
     refreshProjects,
     replace,
     setMessage,
+    formatDateTime,
+    t,
     workspaceKey,
   ]);
 
@@ -755,21 +875,23 @@ function AppShell() {
   const handleCreateNew = useCallback(() => {
     setCurrentProjectId(undefined);
     setSelectedNodeId(undefined);
+    setSelectedEdgeId(undefined);
     setSearchFilters(defaultSearchFilters);
     resetWorkspaceTracking();
     replace(createBlankDocument(), false);
-    setMessage("info", "Novo projeto criado localmente.");
-  }, [replace, resetWorkspaceTracking, setMessage]);
+    setMessage("info", t("app.newProjectCreated"));
+  }, [replace, resetWorkspaceTracking, setMessage, t]);
 
   const handleOpenProject = useCallback(
     (project: SavedProject) => {
       setCurrentProjectId(project.id);
       setSelectedNodeId(undefined);
+      setSelectedEdgeId(undefined);
       setSearchFilters(defaultSearchFilters);
       replace(structuredClone(project.document), false);
-      setMessage("info", `Projeto "${project.name}" carregado.`);
+      setMessage("info", t("app.projectLoaded", { name: project.name }));
     },
-    [replace, setMessage],
+    [replace, setMessage, t],
   );
 
   const handleDeleteProject = useCallback(
@@ -779,17 +901,18 @@ function AppShell() {
         if (currentProjectId === project.id) {
           setCurrentProjectId(undefined);
           setSelectedNodeId(undefined);
+          setSelectedEdgeId(undefined);
           setSearchFilters(defaultSearchFilters);
           resetWorkspaceTracking();
           replace(createBlankDocument(), false);
         }
         await refreshProjects();
-        setMessage("success", `Projeto "${project.name}" removido.`);
+        setMessage("success", t("app.projectRemoved", { name: project.name }));
       } catch (error) {
-        setMessage("error", error instanceof Error ? error.message : "Nao foi possivel excluir.");
+        setMessage("error", error instanceof Error ? error.message : t("app.deleteError"));
       }
     },
-    [currentProjectId, refreshProjects, replace, resetWorkspaceTracking, setMessage],
+    [currentProjectId, refreshProjects, replace, resetWorkspaceTracking, setMessage, t],
   );
 
   const handleToggleTheme = useCallback(() => {
@@ -842,16 +965,16 @@ function AppShell() {
       }
 
       if (!shell) {
-        setMessage("warning", "O canvas ainda nao esta pronto para exportacao.");
+        setMessage("warning", t("app.exportNotReady"));
         return;
       }
 
       if (kind === "png") await exportToPng(shell, `${filenameBase}.png`);
       if (kind === "svg") await exportToSvg(shell, `${filenameBase}.svg`);
       if (kind === "pdf") await exportToPdf(shell, `${filenameBase}.pdf`);
-      setMessage("success", `Exportacao ${kind.toUpperCase()} concluida.`);
+      setMessage("success", t("app.exportDone", { kind: kind.toUpperCase() }));
     },
-    [diagram, setMessage],
+    [diagram, setMessage, t],
   );
 
   const handleImport = useCallback(
@@ -869,17 +992,18 @@ function AppShell() {
 
         setCurrentProjectId(undefined);
         setSelectedNodeId(undefined);
+        setSelectedEdgeId(undefined);
         setSearchFilters(defaultSearchFilters);
         resetWorkspaceTracking();
         replace(imported, true);
-        setMessage("success", "Projeto importado em memoria. Salve para persistir no backend.");
+        setMessage("success", t("app.importSuccess"));
       } catch (error) {
-        setMessage("error", error instanceof Error ? error.message : "Falha ao importar JSON.");
+        setMessage("error", error instanceof Error ? error.message : t("app.importError"));
       } finally {
         event.target.value = "";
       }
     },
-    [replace, resetWorkspaceTracking, setMessage],
+    [replace, resetWorkspaceTracking, setMessage, t],
   );
 
   const executeScan = useCallback(
@@ -908,18 +1032,18 @@ function AppShell() {
 
         if (!options?.silent) {
           setSidebarTab("scanner");
-          setMessage("success", `${devices.length} dispositivos identificados na rede.`);
+          setMessage("success", t("app.scanSuccess", { count: devices.length }));
         }
       } catch (error) {
         if (!options?.silent) {
-          setMessage("error", error instanceof Error ? error.message : "Falha na varredura.");
+          setMessage("error", error instanceof Error ? error.message : t("app.scanError"));
         }
       } finally {
         scanningRef.current = false;
         setIsScanning(false);
       }
     },
-    [monitorSettings.syncIpByMac, mutate, scanOptions, setMessage],
+    [monitorSettings.syncIpByMac, mutate, scanOptions, setMessage, t],
   );
 
   useEffect(() => {
@@ -1005,6 +1129,7 @@ function AppShell() {
       }
 
       setSelectedNodeId(nodeId);
+      setSelectedEdgeId(undefined);
       const centerX = node.position.x + ((node.width as number | undefined) ?? 220) / 2;
       const centerY = node.position.y + ((node.height as number | undefined) ?? 72) / 2;
       await flowInstanceRef.current.setCenter(centerX, centerY, {
@@ -1024,9 +1149,10 @@ function AppShell() {
 
       replace(structuredClone(version.document), true);
       setSelectedNodeId(undefined);
-      setMessage("success", `Versao local restaurada: ${version.label}.`);
+      setSelectedEdgeId(undefined);
+      setMessage("success", t("app.restoreSuccess", { label: version.label }));
     },
-    [localVersions, replace, setMessage],
+    [localVersions, replace, setMessage, t],
   );
 
   return (
@@ -1107,13 +1233,24 @@ function AppShell() {
           />
         </section>
 
-        <PropertiesPanel
-          selectedNode={selectedNode}
-          customIcons={diagram.customIcons}
-          onPreview={handlePreviewNode}
-          onApply={handleApplyNode}
-          onDelete={handleDeleteNode}
-        />
+        {selectedEdge ? (
+          <ConnectionPropertiesPanel
+            selectedEdge={selectedEdge}
+            allNodes={diagram.nodes}
+            onPreview={handlePreviewEdge}
+            onApply={handleApplyEdge}
+            onDelete={handleDeleteEdge}
+          />
+        ) : (
+          <PropertiesPanel
+            selectedNode={selectedNode}
+            allNodes={diagram.nodes}
+            customIcons={diagram.customIcons}
+            onPreview={handlePreviewNode}
+            onApply={handleApplyNode}
+            onDelete={handleDeleteNode}
+          />
+        )}
       </main>
 
       <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={handleImport} />

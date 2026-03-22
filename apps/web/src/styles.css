@@ -176,7 +176,10 @@ button {
   border-color: rgba(83, 209, 182, 0.45);
 }
 
-.toolbar__actions button:disabled {
+.toolbar__actions button:disabled,
+.project-card__actions button:disabled,
+.properties__actions button:disabled,
+.primary:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
@@ -335,6 +338,11 @@ button {
   margin-top: 0.95rem;
 }
 
+.summary-card--warning {
+  border-color: color-mix(in srgb, var(--danger) 52%, var(--panel-border));
+  background: linear-gradient(135deg, rgba(249, 115, 91, 0.08), rgba(255, 255, 255, 0.03));
+}
+
 .sidebar__panel > .field-row + .toggle {
   margin-top: 0.4rem;
 }
@@ -411,6 +419,20 @@ button {
   min-width: 0;
 }
 
+.field.is-invalid input,
+.field.is-invalid select,
+.field.is-invalid textarea {
+  border-color: color-mix(in srgb, var(--danger) 72%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+.field.is-warning input,
+.field.is-warning select,
+.field.is-warning textarea {
+  border-color: color-mix(in srgb, var(--accent-strong) 72%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-strong) 24%, transparent);
+}
+
 .field select option {
   background: var(--panel-solid);
   color: var(--text);
@@ -418,6 +440,19 @@ button {
 
 .field input[list] {
   color-scheme: light;
+}
+
+.field__hint {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.field__hint--error {
+  color: var(--danger);
+}
+
+.field__hint--warning {
+  color: var(--accent-strong);
 }
 
 .upload-control--file {
@@ -566,6 +601,26 @@ button {
 
 .scan-card {
   cursor: grab;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.scan-card__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.scan-card__icon {
+  width: 40px;
+  height: 40px;
+}
+
+.scan-card__content {
+  min-width: 0;
+  display: grid;
+  gap: 0.12rem;
 }
 
 .scan-card__type {

@@ -19,6 +19,8 @@ import type {
   ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { useI18n } from "../i18n/provider";
+import { findCatalogEntry } from "../lib/deviceCatalog";
 import { iconRegistry } from "../lib/iconRegistry";
 import type { DiagramDocument, DiagramEdge, DiagramNode, DiagramNodeData } from "../types";
 
@@ -32,8 +34,17 @@ function DeviceIcon({ data }: { data: DiagramNodeData }) {
 }
 
 const DeviceNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
+  const { t } = useI18n();
   const runtimeState = data.runtime?.reachable;
   const status = runtimeState === undefined ? data.status : runtimeState ? "active" : "warning";
+  const statusLabel =
+    status === "active"
+      ? t("common.active")
+      : status === "inactive"
+        ? t("common.inactive")
+        : status === "warning"
+          ? t("common.warning")
+          : t("common.unknown");
 
   return (
     <div
@@ -51,32 +62,36 @@ const DeviceNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
       </div>
       <div className="node-card__text">
         <strong>{data.label}</strong>
-        {data.showLabel && <span>{data.ipAddress || data.model || data.deviceType}</span>}
+        {data.showLabel && <span>{data.ipAddress || data.model || findCatalogEntry(data.deviceType).label}</span>}
       </div>
-      <div className="node-card__status">{status}</div>
+      <div className="node-card__status">{statusLabel}</div>
       <Handle type="source" position={Position.Right} />
     </div>
   );
 });
 
-const GroupNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => (
-  <div
-    className={`group-card ${selected ? "is-selected" : ""}`}
-    style={
-      {
-        "--node-fill": data.fillColor,
-        "--node-accent": data.accentColor,
-      } as CSSProperties
-    }
-  >
-    <NodeResizer minWidth={220} minHeight={160} lineStyle={{ borderColor: data.accentColor }} />
-    <div className="group-card__header">
-      <strong>{data.label}</strong>
-      <span>{data.subnet || data.groupTag || "Segmento"}</span>
+const GroupNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
+  const { t } = useI18n();
+
+  return (
+    <div
+      className={`group-card ${selected ? "is-selected" : ""}`}
+      style={
+        {
+          "--node-fill": data.fillColor,
+          "--node-accent": data.accentColor,
+        } as CSSProperties
+      }
+    >
+      <NodeResizer minWidth={220} minHeight={160} lineStyle={{ borderColor: data.accentColor }} />
+      <div className="group-card__header">
+        <strong>{data.label}</strong>
+        <span>{data.subnet || data.groupTag || t("canvas.segment")}</span>
+      </div>
+      <p>{data.notes || t("canvas.groupHint")}</p>
     </div>
-    <p>{data.notes || "Agrupe dispositivos desta zona visualmente."}</p>
-  </div>
-));
+  );
+});
 
 const nodeTypes = {
   deviceNode: DeviceNodeCard,
@@ -116,6 +131,7 @@ export function DiagramCanvas({
   onNodeDragStart,
   onNodeDragStop,
 }: DiagramCanvasProps) {
+  const { t } = useI18n();
   const minimapNodeColor = useMemo(
     () => (node: DiagramNode) => node.data.accentColor || "#53d1b6",
     [],
@@ -149,9 +165,9 @@ export function DiagramCanvas({
         <Controls />
         <Panel position="top-left" className="canvas-panel">
           <strong>{visibleNodeCount}</strong>
-          <span>dispositivos</span>
+          <span>{t("canvas.devices")}</span>
           <strong>{visibleEdgeCount}</strong>
-          <span>links</span>
+          <span>{t("canvas.links")}</span>
         </Panel>
       </ReactFlow>
     </div>

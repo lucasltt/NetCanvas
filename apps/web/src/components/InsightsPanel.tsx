@@ -1,4 +1,5 @@
 import { LocateFixed } from "lucide-react";
+import { useI18n } from "../i18n/provider";
 import { deviceCatalog, locationSuggestions } from "../lib/deviceCatalog";
 import { hasActiveFilters } from "../lib/diagramAnalytics";
 import { findCatalogEntry } from "../lib/deviceCatalog";
@@ -13,24 +14,24 @@ interface InsightsPanelProps {
   onFocusNode(nodeId: string): void;
 }
 
-function getNodeStatus(node: DiagramNode) {
+function getNodeStatus(node: DiagramNode, t: (key: string) => string) {
   if (node.data.runtime?.reachable === true) {
-    return "Ativo";
+    return t("common.active");
   }
 
   if (node.data.runtime?.reachable === false) {
-    return "Sem resposta";
+    return t("insights.noResponse");
   }
 
   if (node.data.status === "inactive") {
-    return "Inativo";
+    return t("common.inactive");
   }
 
   if (node.data.status === "warning") {
-    return "Alerta";
+    return t("common.warning");
   }
 
-  return "Desconhecido";
+  return t("common.unknown");
 }
 
 export function InsightsPanel({
@@ -41,19 +42,20 @@ export function InsightsPanel({
   onClearFilters,
   onFocusNode,
 }: InsightsPanelProps) {
+  const { t } = useI18n();
   const filtersActive = hasActiveFilters(filters);
 
   return (
     <section className="sidebar__panel">
       <div className="sidebar__panel-head">
-        <h2>Busca e resumo</h2>
-        <p>Localize dispositivos e acompanhe um panorama rapido do diagrama.</p>
+        <h2>{t("insights.title")}</h2>
+        <p>{t("insights.subtitle")}</p>
       </div>
 
       <label className="field">
-        <span>Busca geral</span>
+        <span>{t("insights.search")}</span>
         <input
-          placeholder="Nome, IP, MAC, marca, local..."
+          placeholder={t("insights.searchPlaceholder")}
           value={filters.query}
           onChange={(event) => onFiltersChange({ ...filters, query: event.target.value })}
         />
@@ -61,13 +63,13 @@ export function InsightsPanel({
 
       <div className="field-row">
         <label className="field">
-          <span>Tipo</span>
+          <span>{t("insights.type")}</span>
           <select
             className="field-control field-control--select"
             value={filters.deviceType}
             onChange={(event) => onFiltersChange({ ...filters, deviceType: event.target.value })}
           >
-            <option value="">Todos</option>
+            <option value="">{t("common.all")}</option>
             {deviceCatalog.map((entry) => (
               <option key={entry.key} value={entry.key}>
                 {entry.label}
@@ -77,7 +79,7 @@ export function InsightsPanel({
         </label>
 
         <label className="field">
-          <span>Status</span>
+          <span>{t("insights.status")}</span>
           <select
             className="field-control field-control--select"
             value={filters.status}
@@ -88,18 +90,18 @@ export function InsightsPanel({
               })
             }
           >
-            <option value="all">Todos</option>
-            <option value="active">Ativo</option>
-            <option value="inactive">Inativo</option>
-            <option value="warning">Alerta</option>
-            <option value="unknown">Desconhecido</option>
+            <option value="all">{t("common.all")}</option>
+            <option value="active">{t("common.active")}</option>
+            <option value="inactive">{t("common.inactive")}</option>
+            <option value="warning">{t("common.warning")}</option>
+            <option value="unknown">{t("common.unknown")}</option>
           </select>
         </label>
       </div>
 
       <div className="field-row">
         <label className="field">
-          <span>Localizacao</span>
+          <span>{t("insights.location")}</span>
           <input
             list="insights-locations"
             value={filters.location}
@@ -113,9 +115,9 @@ export function InsightsPanel({
         </label>
 
         <label className="field">
-          <span>Marca</span>
+          <span>{t("insights.brand")}</span>
           <input
-            placeholder="Ex.: Intelbras"
+            placeholder={t("insights.brandPlaceholder")}
             value={filters.brand}
             onChange={(event) => onFiltersChange({ ...filters, brand: event.target.value })}
           />
@@ -124,37 +126,37 @@ export function InsightsPanel({
 
       {filtersActive && (
         <button type="button" className="primary" onClick={onClearFilters}>
-          Limpar filtros
+          {t("insights.clearFilters")}
         </button>
       )}
 
       <div className="sidebar__section">
         <div className="sidebar__section-head">
-          <h3>Resumo</h3>
-          <span>{summary.totalNodes} itens</span>
+          <h3>{t("insights.summary")}</h3>
+          <span>{t("insights.items", { count: summary.totalNodes })}</span>
         </div>
 
         <div className="insights-stats">
           <div className="summary-card insight-stat">
             <strong>{summary.activeNodes}</strong>
-            <span>Ativos</span>
+            <span>{t("insights.active")}</span>
           </div>
           <div className="summary-card insight-stat">
             <strong>{summary.warningNodes}</strong>
-            <span>Alertas</span>
+            <span>{t("insights.warnings")}</span>
           </div>
           <div className="summary-card insight-stat">
             <strong>{summary.withIpAddress}</strong>
-            <span>Com IP</span>
+            <span>{t("insights.withIp")}</span>
           </div>
           <div className="summary-card insight-stat">
             <strong>{summary.withoutLocation}</strong>
-            <span>Sem local</span>
+            <span>{t("insights.withoutLocation")}</span>
           </div>
         </div>
 
         <div className="summary-card">
-          <strong>Distribuicao por tipo</strong>
+          <strong>{t("insights.byType")}</strong>
           <div className="insights-tags">
             {summary.byType.map((item) => (
               <span key={item.key} className="insights-tag">
@@ -167,13 +169,13 @@ export function InsightsPanel({
 
       <div className="sidebar__section">
         <div className="sidebar__section-head">
-          <h3>Resultados</h3>
+          <h3>{t("insights.results")}</h3>
           <span>{results.length}</span>
         </div>
 
         <div className="asset-list">
           {results.length === 0 && (
-            <p className="empty-state">Nenhum dispositivo corresponde aos filtros atuais.</p>
+            <p className="empty-state">{t("insights.noResults")}</p>
           )}
 
           {results.map((node) => (
@@ -182,8 +184,8 @@ export function InsightsPanel({
                 <strong>{node.data.label}</strong>
                 <span>{findCatalogEntry(node.data.deviceType).label}</span>
                 <small>
-                  {node.data.ipAddress || "Sem IP"} - {node.data.location || "Sem local"} -{" "}
-                  {getNodeStatus(node)}
+                  {node.data.ipAddress || t("common.noIp")} - {node.data.location || t("common.noLocation")} -{" "}
+                  {getNodeStatus(node, t)}
                 </small>
               </div>
               <div className="project-card__actions">
@@ -191,8 +193,8 @@ export function InsightsPanel({
                   type="button"
                   className="icon-button"
                   onClick={() => onFocusNode(node.id)}
-                  title="Focar no canvas"
-                  aria-label={`Focar em ${node.data.label}`}
+                  title={t("insights.focusCanvas")}
+                  aria-label={t("insights.focusNode", { name: node.data.label })}
                 >
                   <LocateFixed size={16} strokeWidth={2.1} />
                 </button>

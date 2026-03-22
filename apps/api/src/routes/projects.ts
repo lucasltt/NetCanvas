@@ -18,6 +18,20 @@ const iconSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+const edgeDataSchema = z.object({
+  label: z.string().optional(),
+  sourcePort: z.string().optional(),
+  targetPort: z.string().optional(),
+  linkType: z.enum(["ethernet", "fiber", "wifi", "vpn", "serial", "power"]),
+  cableType: z.string().optional(),
+  speed: z.string().optional(),
+  poe: z.boolean().optional(),
+  mode: z.enum(["access", "trunk", "uplink", "lan", "wan"]).optional(),
+  notes: z.string().optional(),
+  color: z.string().optional(),
+  animated: z.boolean().optional(),
+});
+
 const documentSchema: z.ZodType<DiagramDocument> = z.object({
   metadata: z.object({
     name: z.string().min(1),
@@ -80,6 +94,10 @@ const documentSchema: z.ZodType<DiagramDocument> = z.object({
             source: z.string().optional(),
             lastSeen: z.string().optional(),
             reachable: z.boolean().optional(),
+            matchedBy: z.enum(["ip", "mac"]).optional(),
+            profileConfidence: z.number().optional(),
+            services: z.array(z.string()).optional(),
+            openPorts: z.array(z.number()).optional(),
           })
           .optional(),
       }),
@@ -96,6 +114,7 @@ const documentSchema: z.ZodType<DiagramDocument> = z.object({
       type: z.string().optional(),
       animated: z.boolean().optional(),
       style: z.record(z.string(), z.unknown()).optional(),
+      data: edgeDataSchema.optional(),
     }),
   ),
 });

@@ -13,7 +13,7 @@ export interface DeviceCatalogEntry {
 }
 
 export const locationSuggestions = [
-  "Escritorio",
+  "Escritório",
   "Sala",
   "Quarto",
   "Cozinha",
@@ -22,9 +22,9 @@ export const locationSuggestions = [
   "Jardim",
   "Varanda",
   "Rack principal",
-  "Recepcao",
-  "Sala de reuniao",
-  "Deposito",
+  "Recepção",
+  "Sala de reunião",
+  "Depósito",
 ];
 
 export const deviceCatalog: DeviceCatalogEntry[] = [
@@ -51,7 +51,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "switch",
     label: "Switch",
-    description: "Distribuicao de portas e VLANs",
+    description: "Distribuição de portas e VLANs",
     icon: "switch",
     fillColor: "#18293b",
     accentColor: "#7dd3fc",
@@ -61,7 +61,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "computer",
     label: "Desktop",
-    description: "Estacoes fixas e workstations",
+    description: "Estações fixas e workstations",
     icon: "computer",
     fillColor: "#1e2434",
     accentColor: "#60a5fa",
@@ -71,7 +71,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "notebook",
     label: "Notebook",
-    description: "Clientes moveis",
+    description: "Clientes móveis",
     icon: "notebook",
     fillColor: "#1f2430",
     accentColor: "#86efac",
@@ -81,7 +81,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "server",
     label: "Servidor",
-    description: "Servicos locais e hosts criticos",
+    description: "Serviços locais e hosts críticos",
     icon: "server",
     fillColor: "#202332",
     accentColor: "#f87171",
@@ -91,7 +91,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "vm",
     label: "VM",
-    description: "Maquinas virtuais e containers",
+    description: "Máquinas virtuais e containers",
     icon: "vm",
     fillColor: "#212034",
     accentColor: "#c084fc",
@@ -101,7 +101,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "raspberrypi",
     label: "Raspberry Pi",
-    description: "Automacao, edge e servicos leves",
+    description: "Automação, edge e serviços leves",
     icon: "raspberrypi",
     fillColor: "#243021",
     accentColor: "#84cc16",
@@ -120,7 +120,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   },
   {
     key: "camera",
-    label: "Camera IP",
+    label: "Câmera IP",
     description: "CFTV e videomonitoramento",
     icon: "camera",
     fillColor: "#251f33",
@@ -131,7 +131,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "printer",
     label: "Impressora",
-    description: "Perifericos de rede",
+    description: "Periféricos de rede",
     icon: "printer",
     fillColor: "#22252d",
     accentColor: "#a3e635",
@@ -141,7 +141,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "printer3d",
     label: "Impressora 3D",
-    description: "Impressoras 3D e estacoes maker",
+    description: "Impressoras 3D e estações maker",
     icon: "printer3d",
     fillColor: "#2a2335",
     accentColor: "#f59e0b",
@@ -151,7 +151,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "iotswitch",
     label: "Interruptor IoT",
-    description: "Automacao de iluminacao e cenas",
+    description: "Automação de iluminação e cenas",
     icon: "iotswitch",
     fillColor: "#1b2a2b",
     accentColor: "#22c55e",
@@ -161,7 +161,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "iotsocket",
     label: "Tomada IoT",
-    description: "Tomadas inteligentes e medicao",
+    description: "Tomadas inteligentes e medição",
     icon: "iotsocket",
     fillColor: "#1b2530",
     accentColor: "#38bdf8",
@@ -171,7 +171,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "firewall",
     label: "Firewall",
-    description: "Segmentacao e inspecao",
+    description: "Segmentação e inspeção",
     icon: "firewall",
     fillColor: "#2f1919",
     accentColor: "#f87171",
@@ -181,7 +181,7 @@ export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "group",
     label: "Grupo / VLAN",
-    description: "Container visual para subnet e zonas",
+    description: "Contêiner visual para subnet e zonas",
     icon: "group",
     fillColor: "#14343e",
     accentColor: "#38bdf8",
@@ -229,7 +229,7 @@ export function inferDeviceType(scanDevice: ScanDevice) {
 export function createBlankDocument(): DiagramDocument {
   return {
     metadata: {
-      name: "Projeto sem titulo",
+      name: "Projeto sem título",
       description: "Novo diagrama de rede",
       theme: "dark",
       showGrid: true,
@@ -288,21 +288,32 @@ export function buildNodeFromCatalog(entry: DeviceCatalogEntry, position: { x: n
 
 export function buildNodeFromScan(scanDevice: ScanDevice, position: { x: number; y: number }): DiagramNode {
   const entry = findCatalogEntry(inferDeviceType(scanDevice));
+  const notes = [
+    scanDevice.profileSummary,
+    `Descoberto via ${scanDevice.discoverySources.join(", ")}`,
+    scanDevice.openPorts?.length ? `Portas abertas: ${scanDevice.openPorts.join(", ")}` : undefined,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
   return {
     ...buildNodeFromCatalog(entry, position),
     data: {
       ...baseNodeData(entry),
-      label: scanDevice.hostname || scanDevice.ipAddress,
+      label: scanDevice.suggestedLabel || scanDevice.hostname || scanDevice.ipAddress,
       deviceType: entry.key,
       brand: scanDevice.vendorHint || entry.brandSuggestions[0] || undefined,
       ipAddress: scanDevice.ipAddress,
       macAddress: scanDevice.macAddress,
       status: scanDevice.reachable ? "active" : "warning",
-      notes: `Descoberto via ${scanDevice.discoverySources.join(", ")}`,
+      notes,
       runtime: {
         source: scanDevice.discoverySources.join(", "),
         lastSeen: scanDevice.lastSeen,
         reachable: scanDevice.reachable,
+        profileConfidence: scanDevice.profileConfidence,
+        services: scanDevice.serviceHints,
+        openPorts: scanDevice.openPorts,
       },
     },
   };

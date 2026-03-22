@@ -1,15 +1,24 @@
+import clsx from "clsx";
 import { Check, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useI18n } from "../i18n/provider";
 import {
   deviceCatalog,
   getBrandSuggestions,
   getModelSuggestions,
   locationSuggestions,
 } from "../lib/deviceCatalog";
+import {
+  type ValidationIssue,
+  validateIpAddress,
+  validateMac,
+  validateSubnetOrVlan,
+} from "../lib/networkValidation";
 import type { CustomIconAsset, DiagramNode, DiagramNodeData } from "../types";
 
 interface PropertiesPanelProps {
   selectedNode?: DiagramNode;
+  allNodes: DiagramNode[];
   customIcons: CustomIconAsset[];
   onPreview(nodeId: string, data: DiagramNodeData): void;
   onApply(nodeId: string, data: DiagramNodeData): void;
@@ -31,11 +40,13 @@ const emptyData: DiagramNodeData = {
 
 export function PropertiesPanel({
   selectedNode,
+  allNodes,
   customIcons,
   onPreview,
   onApply,
   onDelete,
 }: PropertiesPanelProps) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState<DiagramNodeData>(emptyData);
 
   useEffect(() => {
@@ -52,6 +63,49 @@ export function PropertiesPanel({
       ),
     [selectedNode?.type],
   );
+  const ipIssues = useMemo(
+    () => (selectedNode ? validateIpAddress(draft.ipAddress, allNodes, selectedNode.id) : []),
+    [allNodes, draft.ipAddress, selectedNode],
+  );
+  const macIssues = useMemo(
+    () => (selectedNode ? validateMac(draft.macAddress, allNodes, selectedNode.id) : []),
+    [allNodes, draft.macAddress, selectedNode],
+  );
+  const subnetIssues = useMemo(
+    () => validateSubnetOrVlan(draft.subnet),
+    [draft.subnet],
+  );
+  const blockingIssues = useMemo(
+    () => [...ipIssues, ...macIssues, ...subnetIssues].filter((issue) => issue.tone === "error"),
+    [ipIssues, macIssues, subnetIssues],
+  );
+  const firstBlockingIssue = blockingIssues[0];
+  const firstBlockingIssueText = firstBlockingIssue ? t(firstBlockingIssue.key, firstBlockingIssue.params) : "";
+
+  function getFieldState(issues: ValidationIssue[]) {
+    if (issues.some((issue) => issue.tone === "error")) {
+      return "is-invalid";
+    }
+
+    if (issues.some((issue) => issue.tone === "warning")) {
+      return "is-warning";
+    }
+
+    return undefined;
+  }
+
+  function renderFieldIssue(issues: ValidationIssue[]) {
+    const issue = issues[0];
+    if (!issue) {
+      return null;
+    }
+
+    return (
+      <small className={`field__hint field__hint--${issue.tone}`}>
+        {t(issue.key, issue.params)}
+      </small>
+    );
+  }
 
   function updateDraft(next: DiagramNodeData, options?: { preview?: boolean }) {
     setDraft(next);
@@ -84,15 +138,13 @@ export function PropertiesPanel({
     return (
       <aside className="properties">
         <div className="properties__header">
-          <h2>Propriedades</h2>
-          <p>Selecione um dispositivo ou grupo para editar os detalhes.</p>
+          <h2>{t("properties.title")}</h2>
+          <p>{t("properties.subtitle")}</p>
         </div>
         <div className="properties__scroll">
           <div className="summary-card">
-            <strong>Painel compacto</strong>
-            <p>
-              O painel agora fica estatico e organizado em secoes, enquanto a rolagem principal acontece so no menu esquerdo.
-            </p>
+            <strong>{t("properties.emptyTitle")}</strong>
+            <p>{t("properties.emptyDescription")}</p>
           </div>
         </div>
       </aside>
@@ -104,17 +156,17 @@ export function PropertiesPanel({
   return (
     <aside className="properties">
       <div className="properties__header">
-        <h2>{isGroup ? "Grupo / VLAN" : "Dispositivo"}</h2>
-        <p>ID: {selectedNode.id}</p>
+        <h2>{isGroup ? t("properties.group") : t("properties.device")}</h2>
+        <p>{t("properties.nodeId", { id: selectedNode.id })}</p>
       </div>
 
       <div className="properties__scroll">
         <div className="properties__sections">
           <details className="property-section" open>
-            <summary>Identificacao</summary>
+            <summary>{t("properties.identification")}</summary>
             <div className="property-section__content">
               <label className="field field--full">
-                <span>Nome</span>
+                <span>{t("properties.name")}</span>
                 <input
                   value={draft.label}
                   onChange={(event) => setDraft({ ...draft, label: event.target.value })}
@@ -123,7 +175,7 @@ export function PropertiesPanel({
 
               <div className="field-row">
                 <label className="field">
-                  <span>Tipo</span>
+                  <span>{t("properties.type")}</span>
                   <select
                     className="field-control field-control--select"
                     value={draft.deviceType}
@@ -138,7 +190,7 @@ export function PropertiesPanel({
                 </label>
 
                 <label className="field">
-                  <span>Localizacao</span>
+                  <span>{t("properties.location")}</span>
                   <input
                     list={`${listPrefix}-locations`}
                     value={draft.location ?? ""}
@@ -154,7 +206,7 @@ export function PropertiesPanel({
 
               <div className="field-row">
                 <label className="field">
-                  <span>Marca</span>
+                  <span>{t("properties.brand")}</span>
                   <input
                     list={`${listPrefix}-brands`}
                     value={draft.brand ?? ""}
@@ -167,7 +219,7 @@ export function PropertiesPanel({
                   </datalist>
                 </label>
                 <label className="field">
-                  <span>Modelo</span>
+                  <span>{t("properties.model")}</span>
                   <input
                     list={`${listPrefix}-models`}
                     value={draft.model ?? ""}
@@ -184,28 +236,37 @@ export function PropertiesPanel({
           </details>
 
           <details className="property-section" open>
-            <summary>Rede e status</summary>
+            <summary>{t("properties.networkStatus")}</summary>
             <div className="property-section__content">
+              {blockingIssues.length > 0 && (
+                <div className="summary-card summary-card--warning">
+                  <strong>{t("properties.validationTitle")}</strong>
+                  <p>{firstBlockingIssueText}</p>
+                </div>
+              )}
+
               <div className="field-row">
-                <label className="field">
-                  <span>IP</span>
+                <label className={clsx("field", getFieldState(ipIssues))}>
+                  <span>{t("properties.ip")}</span>
                   <input
                     value={draft.ipAddress ?? ""}
                     onChange={(event) => setDraft({ ...draft, ipAddress: event.target.value })}
                   />
+                  {renderFieldIssue(ipIssues)}
                 </label>
-                <label className="field">
-                  <span>MAC</span>
+                <label className={clsx("field", getFieldState(macIssues))}>
+                  <span>{t("properties.mac")}</span>
                   <input
                     value={draft.macAddress ?? ""}
                     onChange={(event) => setDraft({ ...draft, macAddress: event.target.value })}
                   />
+                  {renderFieldIssue(macIssues)}
                 </label>
               </div>
 
               <div className="field-row">
                 <label className="field">
-                  <span>Status</span>
+                  <span>{t("properties.status")}</span>
                   <select
                     className="field-control field-control--select"
                     value={draft.status}
@@ -216,14 +277,14 @@ export function PropertiesPanel({
                       })
                     }
                   >
-                    <option value="active">Ativo</option>
-                    <option value="inactive">Inativo</option>
-                    <option value="warning">Alerta</option>
-                    <option value="unknown">Desconhecido</option>
+                    <option value="active">{t("common.active")}</option>
+                    <option value="inactive">{t("common.inactive")}</option>
+                    <option value="warning">{t("common.warning")}</option>
+                    <option value="unknown">{t("common.unknown")}</option>
                   </select>
                 </label>
                 <label className="field">
-                  <span>Grupo / Tag</span>
+                  <span>{t("properties.groupTag")}</span>
                   <input
                     value={draft.groupTag ?? ""}
                     onChange={(event) => setDraft({ ...draft, groupTag: event.target.value })}
@@ -231,29 +292,30 @@ export function PropertiesPanel({
                 </label>
               </div>
 
-              <label className="field field--full">
-                <span>Subnet / VLAN</span>
+              <label className={clsx("field field--full", getFieldState(subnetIssues))}>
+                <span>{t("properties.subnet")}</span>
                 <input
                   value={draft.subnet ?? ""}
                   onChange={(event) => setDraft({ ...draft, subnet: event.target.value })}
                 />
+                {renderFieldIssue(subnetIssues)}
               </label>
             </div>
           </details>
 
           <details className="property-section">
-            <summary>Acesso e software</summary>
+            <summary>{t("properties.accessSoftware")}</summary>
             <div className="property-section__content">
               <div className="field-row">
                 <label className="field">
-                  <span>Sistema / firmware</span>
+                  <span>{t("properties.systemFirmware")}</span>
                   <input
                     value={draft.operatingSystem ?? ""}
                     onChange={(event) => setDraft({ ...draft, operatingSystem: event.target.value })}
                   />
                 </label>
                 <label className="field">
-                  <span>Versao</span>
+                  <span>{t("properties.version")}</span>
                   <input
                     value={draft.firmwareVersion ?? ""}
                     onChange={(event) => setDraft({ ...draft, firmwareVersion: event.target.value })}
@@ -263,7 +325,7 @@ export function PropertiesPanel({
 
               <div className="field-row">
                 <label className="field">
-                  <span>Usuario</span>
+                  <span>{t("properties.username")}</span>
                   <input
                     value={draft.credentials?.username ?? ""}
                     onChange={(event) =>
@@ -278,7 +340,7 @@ export function PropertiesPanel({
                   />
                 </label>
                 <label className="field">
-                  <span>Senha</span>
+                  <span>{t("properties.password")}</span>
                   <input
                     type="password"
                     value={draft.credentials?.password ?? ""}
@@ -298,10 +360,10 @@ export function PropertiesPanel({
           </details>
 
           <details className="property-section">
-            <summary>Visual</summary>
+            <summary>{t("properties.visual")}</summary>
             <div className="property-section__content">
               <label className="field field--full">
-                <span>Icone</span>
+                <span>{t("properties.icon")}</span>
                 <select
                   className="field-control field-control--select"
                   value={`${draft.icon.kind}:${draft.icon.value}`}
@@ -336,12 +398,12 @@ export function PropertiesPanel({
                 >
                   {deviceCatalog.map((item) => (
                     <option key={`preset:${item.icon}`} value={`preset:${item.icon}`}>
-                      Padrao · {item.label}
+                      {t("properties.defaultIcon", { name: item.label })}
                     </option>
                   ))}
                   {customIcons.map((icon) => (
                     <option key={`custom:${icon.id}`} value={`custom:${icon.id}`}>
-                      Personalizado · {icon.name}
+                      {t("properties.customIcon", { name: icon.name })}
                     </option>
                   ))}
                 </select>
@@ -349,7 +411,7 @@ export function PropertiesPanel({
 
               <div className="field-row">
                 <label className="field">
-                  <span>Cor base</span>
+                  <span>{t("properties.baseColor")}</span>
                   <input
                     type="color"
                     value={draft.fillColor}
@@ -359,7 +421,7 @@ export function PropertiesPanel({
                   />
                 </label>
                 <label className="field">
-                  <span>Cor de destaque</span>
+                  <span>{t("properties.accentColor")}</span>
                   <input
                     type="color"
                     value={draft.accentColor}
@@ -378,16 +440,16 @@ export function PropertiesPanel({
                     updateDraft({ ...draft, showLabel: event.target.checked }, { preview: true })
                   }
                 />
-                <span>Exibir label no canvas</span>
+                <span>{t("properties.showLabel")}</span>
               </label>
             </div>
           </details>
 
           <details className="property-section">
-            <summary>Observacoes</summary>
+            <summary>{t("properties.notesSection")}</summary>
             <div className="property-section__content">
               <label className="field field--full">
-                <span>Notas</span>
+                <span>{t("properties.notes")}</span>
                 <textarea
                   rows={4}
                   value={draft.notes ?? ""}
@@ -403,10 +465,12 @@ export function PropertiesPanel({
         <button
           type="button"
           className="primary button-with-icon"
+          disabled={blockingIssues.length > 0}
+          title={blockingIssues.length > 0 ? t("validation.applyBlocked") : t("properties.applyChanges")}
           onClick={() => onApply(selectedNode.id, draft)}
         >
           <Check size={16} strokeWidth={2.1} />
-          <span>Aplicar alteracoes</span>
+          <span>{t("properties.applyChanges")}</span>
         </button>
         <button
           type="button"
@@ -414,7 +478,7 @@ export function PropertiesPanel({
           onClick={() => onDelete(selectedNode.id)}
         >
           <Trash2 size={16} strokeWidth={2.1} />
-          <span>Remover do diagrama</span>
+          <span>{t("properties.removeFromDiagram")}</span>
         </button>
       </div>
     </aside>

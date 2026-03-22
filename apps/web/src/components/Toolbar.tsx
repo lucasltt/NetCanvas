@@ -13,6 +13,7 @@ import {
   Undo2,
   WandSparkles,
 } from "lucide-react";
+import { useI18n } from "../i18n/provider";
 import type { ExportKind, ThemeMode } from "../types";
 
 interface ToolbarProps {
@@ -60,6 +61,8 @@ export function Toolbar({
   onToggleGrid,
   onToggleSnap,
 }: ToolbarProps) {
+  const { t } = useI18n();
+
   return (
     <header className="toolbar">
       <div className="toolbar__identity">
@@ -68,18 +71,18 @@ export function Toolbar({
           className="toolbar__title"
           value={projectName}
           onChange={(event) => onProjectNameChange(event.target.value)}
-          aria-label="Nome do projeto"
+          aria-label={t("toolbar.projectName")}
         />
       </div>
 
       <div className="toolbar__actions">
-        <div className="toolbar__group" aria-label="Projeto">
+        <div className="toolbar__group" aria-label={t("toolbar.projectGroup")}>
           <button
             type="button"
             className="toolbar__icon-button"
             onClick={onNew}
-            title="Novo projeto"
-            aria-label="Novo projeto"
+            title={t("toolbar.newProject")}
+            aria-label={t("toolbar.newProject")}
           >
             <FilePlus2 size={17} strokeWidth={2.1} />
           </button>
@@ -88,8 +91,8 @@ export function Toolbar({
             className="toolbar__icon-button"
             onClick={onSave}
             disabled={busy}
-            title={busy ? "Salvando projeto" : "Salvar projeto"}
-            aria-label={busy ? "Salvando projeto" : "Salvar projeto"}
+            title={busy ? t("toolbar.savingProject") : t("toolbar.saveProject")}
+            aria-label={busy ? t("toolbar.savingProject") : t("toolbar.saveProject")}
           >
             <Save size={17} strokeWidth={2.1} />
           </button>
@@ -97,21 +100,21 @@ export function Toolbar({
             type="button"
             className="toolbar__icon-button"
             onClick={onImport}
-            title="Importar JSON"
-            aria-label="Importar JSON"
+            title={t("toolbar.importJson")}
+            aria-label={t("toolbar.importJson")}
           >
             <FolderUp size={17} strokeWidth={2.1} />
           </button>
         </div>
 
-        <div className="toolbar__group" aria-label="Edicao">
+        <div className="toolbar__group" aria-label={t("toolbar.editingGroup")}>
           <button
             type="button"
             className="toolbar__icon-button"
             onClick={onUndo}
             disabled={!canUndo}
-            title="Desfazer"
-            aria-label="Desfazer"
+            title={t("toolbar.undo")}
+            aria-label={t("toolbar.undo")}
           >
             <Undo2 size={17} strokeWidth={2.1} />
           </button>
@@ -120,8 +123,8 @@ export function Toolbar({
             className="toolbar__icon-button"
             onClick={onRedo}
             disabled={!canRedo}
-            title="Refazer"
-            aria-label="Refazer"
+            title={t("toolbar.redo")}
+            aria-label={t("toolbar.redo")}
           >
             <Redo2 size={17} strokeWidth={2.1} />
           </button>
@@ -129,20 +132,20 @@ export function Toolbar({
             type="button"
             className="toolbar__icon-button"
             onClick={onAutoLayout}
-            title="Auto layout"
-            aria-label="Auto layout"
+            title={t("toolbar.autoLayout")}
+            aria-label={t("toolbar.autoLayout")}
           >
             <WandSparkles size={17} strokeWidth={2.1} />
           </button>
         </div>
 
-        <div className="toolbar__group toolbar__export" aria-label="Exportacao">
+        <div className="toolbar__group toolbar__export" aria-label={t("toolbar.exportGroup")}>
           <button
             type="button"
             className="toolbar__icon-button"
             onClick={() => onExport("png")}
-            title="Exportar PNG"
-            aria-label="Exportar PNG"
+            title={t("toolbar.exportPng")}
+            aria-label={t("toolbar.exportPng")}
           >
             <Image size={17} strokeWidth={2.1} />
           </button>
@@ -150,8 +153,8 @@ export function Toolbar({
             type="button"
             className="toolbar__icon-button"
             onClick={() => onExport("svg")}
-            title="Exportar SVG"
-            aria-label="Exportar SVG"
+            title={t("toolbar.exportSvg")}
+            aria-label={t("toolbar.exportSvg")}
           >
             <FileImage size={17} strokeWidth={2.1} />
           </button>
@@ -159,8 +162,8 @@ export function Toolbar({
             type="button"
             className="toolbar__icon-button"
             onClick={() => onExport("pdf")}
-            title="Exportar PDF"
-            aria-label="Exportar PDF"
+            title={t("toolbar.exportPdf")}
+            aria-label={t("toolbar.exportPdf")}
           >
             <FileText size={17} strokeWidth={2.1} />
           </button>
@@ -168,20 +171,20 @@ export function Toolbar({
             type="button"
             className="toolbar__icon-button"
             onClick={() => onExport("json")}
-            title="Exportar JSON"
-            aria-label="Exportar JSON"
+            title={t("toolbar.exportJson")}
+            aria-label={t("toolbar.exportJson")}
           >
             <Braces size={17} strokeWidth={2.1} />
           </button>
         </div>
 
-        <div className="toolbar__group" aria-label="Visualizacao">
+        <div className="toolbar__group" aria-label={t("toolbar.viewGroup")}>
           <button
             type="button"
             className={`toolbar__icon-button ${showGrid ? "is-active" : ""}`}
             onClick={onToggleGrid}
-            title="Alternar grid"
-            aria-label="Alternar grid"
+            title={t("toolbar.toggleGrid")}
+            aria-label={t("toolbar.toggleGrid")}
           >
             <Grid3x3 size={17} strokeWidth={2.1} />
           </button>
@@ -189,8 +192,8 @@ export function Toolbar({
             type="button"
             className={`toolbar__icon-button ${snapToGrid ? "is-active" : ""}`}
             onClick={onToggleSnap}
-            title="Alternar snap"
-            aria-label="Alternar snap"
+            title={t("toolbar.toggleSnap")}
+            aria-label={t("toolbar.toggleSnap")}
           >
             <LayoutGrid size={17} strokeWidth={2.1} />
           </button>
@@ -198,14 +201,14 @@ export function Toolbar({
             type="button"
             className="toolbar__icon-button"
             onClick={onToggleTheme}
-            title={theme === "dark" ? "Trocar para tema claro" : "Trocar para tema escuro"}
-            aria-label={theme === "dark" ? "Trocar para tema claro" : "Trocar para tema escuro"}
+            title={theme === "dark" ? t("toolbar.switchToLight") : t("toolbar.switchToDark")}
+            aria-label={theme === "dark" ? t("toolbar.switchToLight") : t("toolbar.switchToDark")}
           >
             <MoonStar size={17} strokeWidth={2.1} />
           </button>
         </div>
 
-        <div className="toolbar__meta" aria-label="Informacoes do projeto">
+        <div className="toolbar__meta" aria-label={t("toolbar.projectInfo")}>
           <strong>{version}</strong>
           <span>{lastSavedLabel}</span>
         </div>
