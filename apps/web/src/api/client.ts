@@ -55,6 +55,11 @@ export async function fetchProjects() {
   return payload.projects;
 }
 
+export async function fetchProjectView(id: string) {
+  const payload = await request<{ project: SavedProject }>(`/public/projects/${id}/view`);
+  return payload.project;
+}
+
 export async function saveProject(params: {
   id?: string;
   name: string;

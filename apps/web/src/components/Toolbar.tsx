@@ -7,6 +7,7 @@ import {
   Grid3x3,
   Image,
   LayoutGrid,
+  List,
   MoonStar,
   Redo2,
   Save,
@@ -23,6 +24,7 @@ interface ToolbarProps {
   lastSavedLabel: string;
   showGrid: boolean;
   snapToGrid: boolean;
+  showLegend: boolean;
   canUndo: boolean;
   canRedo: boolean;
   busy?: boolean;
@@ -37,6 +39,7 @@ interface ToolbarProps {
   onToggleTheme(): void;
   onToggleGrid(): void;
   onToggleSnap(): void;
+  onToggleLegend(): void;
 }
 
 export function Toolbar({
@@ -46,6 +49,7 @@ export function Toolbar({
   lastSavedLabel,
   showGrid,
   snapToGrid,
+  showLegend,
   canUndo,
   canRedo,
   busy,
@@ -60,6 +64,7 @@ export function Toolbar({
   onToggleTheme,
   onToggleGrid,
   onToggleSnap,
+  onToggleLegend,
 }: ToolbarProps) {
   const { t } = useI18n();
 
@@ -196,6 +201,15 @@ export function Toolbar({
             aria-label={t("toolbar.toggleSnap")}
           >
             <LayoutGrid size={17} strokeWidth={2.1} />
+          </button>
+          <button
+            type="button"
+            className={`toolbar__icon-button ${showLegend ? "is-active" : ""}`}
+            onClick={onToggleLegend}
+            title={t("toolbar.toggleLegend")}
+            aria-label={t("toolbar.toggleLegend")}
+          >
+            <List size={17} strokeWidth={2.1} />
           </button>
           <button
             type="button"

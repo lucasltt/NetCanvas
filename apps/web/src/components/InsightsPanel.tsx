@@ -1,4 +1,4 @@
-import { LocateFixed } from "lucide-react";
+import { FileSpreadsheet, FileText, LocateFixed } from "lucide-react";
 import { useI18n } from "../i18n/provider";
 import { deviceCatalog, locationSuggestions } from "../lib/deviceCatalog";
 import { hasActiveFilters } from "../lib/diagramAnalytics";
@@ -12,6 +12,7 @@ interface InsightsPanelProps {
   onFiltersChange(next: SearchFilters): void;
   onClearFilters(): void;
   onFocusNode(nodeId: string): void;
+  onExportInventory(kind: "csv" | "pdf"): void;
 }
 
 function getNodeStatus(node: DiagramNode, t: (key: string) => string) {
@@ -41,9 +42,11 @@ export function InsightsPanel({
   onFiltersChange,
   onClearFilters,
   onFocusNode,
+  onExportInventory,
 }: InsightsPanelProps) {
   const { t } = useI18n();
   const filtersActive = hasActiveFilters(filters);
+  const inventoryNodes = results.filter((node) => node.type !== "groupNode");
 
   return (
     <section className="sidebar__panel">
@@ -163,6 +166,38 @@ export function InsightsPanel({
                 {item.label}: {item.count}
               </span>
             ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="sidebar__section">
+        <div className="sidebar__section-head">
+          <h3>{t("insights.inventory")}</h3>
+          <span>{t("insights.items", { count: inventoryNodes.length })}</span>
+        </div>
+
+        <div className="summary-card">
+          <strong>{t("insights.inventory")}</strong>
+          <p>{t("insights.inventorySubtitle", { count: inventoryNodes.length })}</p>
+          <div className="inventory-actions">
+            <button
+              type="button"
+              className="primary button-with-icon"
+              onClick={() => onExportInventory("csv")}
+              disabled={inventoryNodes.length === 0}
+            >
+              <FileSpreadsheet size={16} strokeWidth={2.1} />
+              <span>{t("insights.exportCsv")}</span>
+            </button>
+            <button
+              type="button"
+              className="primary button-with-icon"
+              onClick={() => onExportInventory("pdf")}
+              disabled={inventoryNodes.length === 0}
+            >
+              <FileText size={16} strokeWidth={2.1} />
+              <span>{t("insights.exportPdf")}</span>
+            </button>
           </div>
         </div>
       </div>

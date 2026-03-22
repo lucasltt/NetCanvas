@@ -1,7 +1,10 @@
-import express from "express";
 import cors from "cors";
+import express from "express";
+import fs from "node:fs";
+import path from "node:path";
 import { appConfig } from "./config.js";
 import projectsRouter from "./routes/projects.js";
+import publicRouter from "./routes/public.js";
 import scanRouter from "./routes/scan.js";
 import { ensureSeedProject } from "./services/projectService.js";
 
@@ -14,7 +17,16 @@ app.use(
 );
 app.use(express.json({ limit: "10mb" }));
 
-app.use((request, response, next) => {
+app.get("/api/health", (_request, response) => {
+  response.json({
+    ok: true,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.use("/api/public", publicRouter);
+
+app.use("/api", (request, response, next) => {
   if (!appConfig.apiToken) {
     next();
     return;
@@ -31,15 +43,26 @@ app.use((request, response, next) => {
   });
 });
 
-app.get("/api/health", (_request, response) => {
-  response.json({
-    ok: true,
-    timestamp: new Date().toISOString(),
+app.use("/api/projects", projectsRouter);
+app.use("/api/scan", scanRouter);
+app.use("/api", (_request, response) => {
+  response.status(404).json({
+    message: "Rota da API não encontrada.",
   });
 });
 
-app.use("/api/projects", projectsRouter);
-app.use("/api/scan", scanRouter);
+if (fs.existsSync(appConfig.webDistDir)) {
+  const indexFile = path.join(appConfig.webDistDir, "index.html");
+  app.use(express.static(appConfig.webDistDir));
+  app.get("*", (request, response, next) => {
+    if (request.path.startsWith("/api")) {
+      next();
+      return;
+    }
+
+    response.sendFile(indexFile);
+  });
+}
 
 app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   response.status(500).json({

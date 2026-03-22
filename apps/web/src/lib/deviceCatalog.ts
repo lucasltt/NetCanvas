@@ -27,6 +27,11 @@ export const locationSuggestions = [
   "Depósito",
 ];
 
+const DEFAULT_DEVICE_NODE_WIDTH = 300;
+const DEFAULT_DEVICE_NODE_HEIGHT = 76;
+const DEFAULT_GROUP_NODE_WIDTH = 320;
+const DEFAULT_GROUP_NODE_HEIGHT = 220;
+
 export const deviceCatalog: DeviceCatalogEntry[] = [
   {
     key: "modem",
@@ -234,6 +239,7 @@ export function createBlankDocument(): DiagramDocument {
       theme: "dark",
       showGrid: true,
       snapToGrid: false,
+      showLegend: true,
     },
     nodes: [],
     edges: [],
@@ -260,17 +266,20 @@ function baseNodeData(entry: DeviceCatalogEntry): DiagramNodeData {
 export function buildNodeFromCatalog(entry: DeviceCatalogEntry, position: { x: number; y: number }): DiagramNode {
   const id = crypto.randomUUID();
   const nodeType = entry.nodeType ?? "deviceNode";
+  const width = nodeType === "groupNode" ? DEFAULT_GROUP_NODE_WIDTH : DEFAULT_DEVICE_NODE_WIDTH;
+  const height = nodeType === "groupNode" ? DEFAULT_GROUP_NODE_HEIGHT : DEFAULT_DEVICE_NODE_HEIGHT;
   return {
     id,
     type: nodeType,
     position,
-    width: nodeType === "groupNode" ? 320 : undefined,
-    height: nodeType === "groupNode" ? 220 : undefined,
+    width,
+    height,
+    measured: { width, height },
     style:
       nodeType === "groupNode"
         ? {
-            width: 320,
-            height: 220,
+            width,
+            height,
           }
         : undefined,
     data:
@@ -283,6 +292,59 @@ export function buildNodeFromCatalog(entry: DeviceCatalogEntry, position: { x: n
             subnet: "192.168.50.0/24",
           }
         : baseNodeData(entry),
+  };
+}
+
+function normalizeNode(node: DiagramNode): DiagramNode {
+  const nodeType = node.type === "groupNode" ? "groupNode" : "deviceNode";
+  const width =
+    nodeType === "groupNode"
+      ? typeof node.width === "number"
+        ? node.width
+        : DEFAULT_GROUP_NODE_WIDTH
+      : typeof node.width === "number"
+        ? Math.max(node.width, DEFAULT_DEVICE_NODE_WIDTH)
+        : DEFAULT_DEVICE_NODE_WIDTH;
+  const height =
+    typeof node.height === "number"
+      ? node.height
+      : nodeType === "groupNode"
+        ? DEFAULT_GROUP_NODE_HEIGHT
+        : DEFAULT_DEVICE_NODE_HEIGHT;
+
+  return {
+    ...node,
+    type: nodeType,
+    position: node.position ?? { x: 0, y: 0 },
+    width,
+    height,
+    measured: node.measured ?? { width, height },
+    style:
+      nodeType === "groupNode"
+        ? {
+            ...(node.style ?? {}),
+            width: typeof node.style?.width === "number" ? node.style.width : width,
+            height: typeof node.style?.height === "number" ? node.style.height : height,
+          }
+        : node.style,
+  };
+}
+
+export function normalizeDiagramDocument(input: DiagramDocument): DiagramDocument {
+  return {
+    ...input,
+    metadata: {
+      ...input.metadata,
+      showLegend: input.metadata.showLegend ?? true,
+    },
+    nodes: input.nodes.map((node) => normalizeNode(node)),
+    edges: input.edges.map((edge) => ({
+      ...edge,
+      data: edge.data ? { ...edge.data } : undefined,
+      style: edge.style ? { ...edge.style } : undefined,
+    })),
+    viewport: input.viewport ?? { x: 0, y: 0, zoom: 1 },
+    customIcons: Array.isArray(input.customIcons) ? input.customIcons.map((icon) => ({ ...icon })) : [],
   };
 }
 
@@ -327,18 +389,19 @@ export function sanitizeImportedDocument(input: unknown): DiagramDocument {
   }
 
   const candidate = input as Partial<DiagramDocument>;
-  return {
+  return normalizeDiagramDocument({
     metadata: {
       name: candidate.metadata?.name || fallback.metadata.name,
       description: candidate.metadata?.description || fallback.metadata.description,
       theme: candidate.metadata?.theme === "light" ? "light" : "dark",
       showGrid: candidate.metadata?.showGrid ?? true,
       snapToGrid: candidate.metadata?.snapToGrid ?? false,
+      showLegend: candidate.metadata?.showLegend ?? true,
       lastSavedAt: candidate.metadata?.lastSavedAt,
     },
     nodes: Array.isArray(candidate.nodes) ? candidate.nodes : [],
     edges: Array.isArray(candidate.edges) ? candidate.edges : [],
     viewport: candidate.viewport || fallback.viewport,
     customIcons: Array.isArray(candidate.customIcons) ? candidate.customIcons : [],
-  };
+  });
 }

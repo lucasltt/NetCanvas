@@ -39,6 +39,7 @@ const documentSchema: z.ZodType<DiagramDocument> = z.object({
     theme: z.enum(["light", "dark"]),
     showGrid: z.boolean(),
     snapToGrid: z.boolean(),
+    showLegend: z.boolean().default(true),
     lastSavedAt: z.string().optional(),
   }),
   viewport: z.object({

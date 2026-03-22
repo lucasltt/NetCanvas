@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Boxes, FolderOpen, RotateCcw, Search, Trash2, Wifi } from "lucide-react";
+import { Boxes, FolderOpen, Link2, RotateCcw, Search, Trash2, Wifi } from "lucide-react";
 import { useId, useMemo } from "react";
 import { InsightsPanel } from "./InsightsPanel";
 import { useI18n } from "../i18n/provider";
@@ -42,11 +42,13 @@ interface SidebarProps {
   onScan(): void;
   onOpenProject(project: SavedProject): void;
   onDeleteProject(project: SavedProject): void;
+  onCopyProjectViewLink(project: SavedProject): void;
   onApiTokenChange(next: string): void;
   onCustomIconUpload(files: FileList | null): void;
   onSearchFiltersChange(next: SearchFilters): void;
   onClearSearchFilters(): void;
   onFocusNode(nodeId: string): void;
+  onExportInventory(kind: "csv" | "pdf"): void;
   onMonitorSettingsChange(next: MonitorSettings): void;
   onRestoreLocalVersion(versionId: string): void;
 }
@@ -80,11 +82,13 @@ export function Sidebar({
   onScan,
   onOpenProject,
   onDeleteProject,
+  onCopyProjectViewLink,
   onApiTokenChange,
   onCustomIconUpload,
   onSearchFiltersChange,
   onClearSearchFilters,
   onFocusNode,
+  onExportInventory,
   onMonitorSettingsChange,
   onRestoreLocalVersion,
 }: SidebarProps) {
@@ -438,6 +442,7 @@ export function Sidebar({
           onFiltersChange={onSearchFiltersChange}
           onClearFilters={onClearSearchFilters}
           onFocusNode={onFocusNode}
+          onExportInventory={onExportInventory}
         />
       )}
 
@@ -454,15 +459,23 @@ export function Sidebar({
             <p>{t("sidebar.projects.lastDraft", { date: formatTimestamp(lastAutoSavedAt) })}</p>
           </div>
 
-          <label className="field">
-            <span>{t("sidebar.projects.accessKey")}</span>
-            <input
-              type="password"
-              placeholder={t("sidebar.projects.optional")}
-              value={apiToken}
-              onChange={(event) => onApiTokenChange(event.target.value)}
-            />
-          </label>
+          <div className="sidebar__section">
+            <details className="property-section sidebar-disclosure">
+              <summary>{t("sidebar.projects.apiAccess")}</summary>
+              <div className="property-section__content">
+                <label className="field">
+                  <span>{t("sidebar.projects.accessKey")}</span>
+                  <input
+                    type="password"
+                    placeholder={t("sidebar.projects.optional")}
+                    value={apiToken}
+                    onChange={(event) => onApiTokenChange(event.target.value)}
+                  />
+                  <small className="field__hint">{t("sidebar.projects.apiAccessHint")}</small>
+                </label>
+              </div>
+            </details>
+          </div>
 
           <div className="sidebar__section">
             <div className="sidebar__section-head">
@@ -525,6 +538,15 @@ export function Sidebar({
                       aria-label={t("sidebar.projects.openProject")}
                     >
                       <FolderOpen size={16} strokeWidth={2.1} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() => onCopyProjectViewLink(project)}
+                      title={t("sidebar.projects.copyViewLink")}
+                      aria-label={t("sidebar.projects.copyViewLink")}
+                    >
+                      <Link2 size={16} strokeWidth={2.1} />
                     </button>
                     <button
                       type="button"

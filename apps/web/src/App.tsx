@@ -19,18 +19,22 @@ import {
   saveProject,
   setStoredApiToken,
 } from "./api/client";
+import { BulkPropertiesPanel, type BulkNodeUpdateDraft } from "./components/BulkPropertiesPanel";
 import { ConnectionPropertiesPanel } from "./components/ConnectionPropertiesPanel";
 import { DiagramCanvas } from "./components/DiagramCanvas";
 import { PropertiesPanel } from "./components/PropertiesPanel";
+import { ReadonlyProjectView } from "./components/ReadonlyProjectView";
 import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
 import { createDefaultEdgeData, decorateEdge } from "./lib/edgePresentation";
+import { exportInventoryCsv, exportInventoryPdf } from "./lib/exportInventory";
 import { useI18n } from "./i18n/provider";
 import {
   buildNodeFromCatalog,
   buildNodeFromScan,
   createBlankDocument,
   findCatalogEntry,
+  normalizeDiagramDocument,
   sanitizeImportedDocument,
 } from "./lib/deviceCatalog";
 import { hasActiveFilters, matchesNodeFilters, summarizeDiagram } from "./lib/diagramAnalytics";
@@ -84,6 +88,36 @@ const defaultMonitorSettings: MonitorSettings = {
 
 const APP_VERSION = "v0.1.0";
 const BLANK_DOCUMENT_NAME = createBlankDocument().metadata.name;
+
+function getProjectViewPath(projectId: string) {
+  return `/view/${encodeURIComponent(projectId)}`;
+}
+
+function resolveReadonlyProjectId() {
+  if (typeof window === "undefined") {
+    return undefined;
+  }
+
+  const match = window.location.pathname.match(/^\/view\/([^/]+)\/?$/);
+  return match?.[1] ? decodeURIComponent(match[1]) : undefined;
+}
+
+async function copyTextToClipboard(value: string) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "true");
+  textarea.style.position = "absolute";
+  textarea.style.left = "-9999px";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  document.body.removeChild(textarea);
+}
 
 function useUndoableDocument(initialDocument: DiagramDocument) {
   const [state, setState] = useState<UndoState>({
@@ -299,6 +333,7 @@ function AppShell() {
   } = useUndoableDocument(createBlankDocument());
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string>();
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string>();
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("library");
   const [scanOptions, setScanOptions] = useState<ScanOptions>({
@@ -331,6 +366,11 @@ function AppShell() {
   const lastVersionSignatureRef = useRef<string>();
   const lastVersionCreatedAtRef = useRef<number>(0);
 
+  const selectedNodeIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
+  const selectedNodes = useMemo(
+    () => diagram.nodes.filter((node) => selectedNodeIdSet.has(node.id)),
+    [diagram.nodes, selectedNodeIdSet],
+  );
   const selectedNode = useMemo(
     () => diagram.nodes.find((node) => node.id === selectedNodeId),
     [diagram.nodes, selectedNodeId],
@@ -420,13 +460,15 @@ function AppShell() {
       return;
     }
 
+    const restoredDocument = normalizeDiagramDocument(restoredWorkspace.document);
     restoredWorkspaceRef.current = true;
     setCurrentProjectId(restoredWorkspace.currentProjectId);
     setDraftSessionId(restoredWorkspace.draftSessionId);
     setLastAutoSavedAt(restoredWorkspace.savedAt);
-    lastPersistedSignatureRef.current = JSON.stringify(restoredWorkspace.document);
-    replace(structuredClone(restoredWorkspace.document), false);
+    lastPersistedSignatureRef.current = JSON.stringify(restoredDocument);
+    replace(structuredClone(restoredDocument), false);
     setSelectedNodeId(undefined);
+    setSelectedNodeIds([]);
     setSelectedEdgeId(undefined);
   }, [replace]);
 
@@ -437,11 +479,15 @@ function AppShell() {
   const refreshProjects = useCallback(async () => {
     try {
       const items = await fetchProjects();
-      setProjects(items);
+      const normalizedItems = items.map((project) => ({
+        ...project,
+        document: normalizeDiagramDocument(project.document),
+      }));
+      setProjects(normalizedItems);
 
-      if (!currentProjectId && items[0] && !restoredWorkspaceRef.current) {
-        setCurrentProjectId(items[0].id);
-        replace(structuredClone(items[0].document), false);
+      if (!currentProjectId && normalizedItems[0] && !restoredWorkspaceRef.current) {
+        setCurrentProjectId(normalizedItems[0].id);
+        replace(structuredClone(normalizedItems[0].document), false);
       }
     } catch (error) {
       setMessage("error", error instanceof Error ? error.message : t("app.listProjectsError"));
@@ -465,6 +511,20 @@ function AppShell() {
         setMessage("warning", t("app.interfacesDetectError"));
       });
   }, [refreshProjects, setMessage, t]);
+
+  useEffect(() => {
+    const availableNodeIds = new Set(
+      diagram.nodes
+        .filter((node) => !filtersActive || matchingNodeIds.has(node.id))
+        .map((node) => node.id),
+    );
+    const nextSelectedNodeIds = selectedNodeIds.filter((nodeId) => availableNodeIds.has(nodeId));
+
+    if (nextSelectedNodeIds.length !== selectedNodeIds.length) {
+      setSelectedNodeIds(nextSelectedNodeIds);
+      setSelectedNodeId(nextSelectedNodeIds.length === 1 ? nextSelectedNodeIds[0] : undefined);
+    }
+  }, [diagram.nodes, filtersActive, matchingNodeIds, selectedNodeIds]);
 
   useEffect(() => {
     if (selectedNodeId && !diagram.nodes.some((node) => node.id === selectedNodeId)) {
@@ -501,7 +561,10 @@ function AppShell() {
 
   useEffect(() => {
     const draftRecord = loadDraftRecord(workspaceKey);
-    const versions = loadVersionSnapshots(workspaceKey);
+    const versions = loadVersionSnapshots(workspaceKey).map((version) => ({
+      ...version,
+      document: normalizeDiagramDocument(version.document),
+    }));
 
     setLocalVersions(versions);
     setLastAutoSavedAt(draftRecord?.savedAt);
@@ -523,9 +586,11 @@ function AppShell() {
       return;
     }
 
-    lastPersistedSignatureRef.current = JSON.stringify(draftRecord.document);
-    replace(structuredClone(draftRecord.document), false);
+    const restoredDraftDocument = normalizeDiagramDocument(draftRecord.document);
+    lastPersistedSignatureRef.current = JSON.stringify(restoredDraftDocument);
+    replace(structuredClone(restoredDraftDocument), false);
     setSelectedNodeId(undefined);
+    setSelectedNodeIds([]);
     setSelectedEdgeId(undefined);
   }, [workspaceKey, replace]);
 
@@ -536,7 +601,7 @@ function AppShell() {
       }
 
       const savedAt = new Date().toISOString();
-      saveDraftRecord({
+      const draftSaved = saveDraftRecord({
         workspaceKey,
         currentProjectId,
         draftSessionId,
@@ -544,6 +609,10 @@ function AppShell() {
         savedAt,
         document: structuredClone(diagram),
       });
+      if (!draftSaved) {
+        return;
+      }
+
       lastPersistedSignatureRef.current = diagramSignature;
       setLastAutoSavedAt(savedAt);
 
@@ -676,8 +745,12 @@ function AppShell() {
   }, []);
 
   const handleSelectionChange = useCallback((params: OnSelectionChangeParams) => {
-    setSelectedNodeId(params.nodes[0]?.id);
-    setSelectedEdgeId(params.edges[0]?.id);
+    const nextSelectedNodeIds = params.nodes.map((node) => node.id);
+    setSelectedNodeIds(nextSelectedNodeIds);
+    setSelectedNodeId(nextSelectedNodeIds.length === 1 ? nextSelectedNodeIds[0] : undefined);
+    setSelectedEdgeId(
+      nextSelectedNodeIds.length === 0 && params.edges.length === 1 ? params.edges[0]?.id : undefined,
+    );
   }, []);
 
   const handleNodeDragStart = useCallback(() => {
@@ -739,8 +812,101 @@ function AppShell() {
         true,
       );
       setSelectedNodeId(undefined);
+      setSelectedNodeIds([]);
     },
     [mutate],
+  );
+
+  const handleApplyBulkNodes = useCallback(
+    (nodeIds: string[], draft: BulkNodeUpdateDraft) => {
+      if (nodeIds.length === 0) {
+        return;
+      }
+
+      const nodeIdSet = new Set(nodeIds);
+      mutate(
+        (current) => ({
+          ...current,
+          nodes: current.nodes.map((node) => {
+            if (!nodeIdSet.has(node.id)) {
+              return node;
+            }
+
+            let data = { ...node.data };
+
+            if (draft.deviceType) {
+              const entry = findCatalogEntry(draft.deviceType);
+              data = {
+                ...data,
+                deviceType: entry.key,
+                brand: entry.brandSuggestions[0] ?? data.brand,
+                model: entry.modelSuggestions[0] ?? data.model,
+                fillColor: draft.applyFillColor ? draft.fillColor : entry.fillColor,
+                accentColor: draft.applyAccentColor ? draft.accentColor : entry.accentColor,
+                icon: { kind: "preset" as const, value: entry.icon },
+              };
+            }
+
+            if (draft.status) {
+              data.status = draft.status;
+            }
+
+            if (draft.applyLocation) {
+              data.location = draft.location;
+            }
+
+            if (draft.applyGroupTag) {
+              data.groupTag = draft.groupTag;
+            }
+
+            if (draft.applyFillColor) {
+              data.fillColor = draft.fillColor;
+            }
+
+            if (draft.applyAccentColor) {
+              data.accentColor = draft.accentColor;
+            }
+
+            if (draft.showLabelMode === "show") {
+              data.showLabel = true;
+            }
+
+            if (draft.showLabelMode === "hide") {
+              data.showLabel = false;
+            }
+
+            return { ...node, data };
+          }),
+        }),
+        true,
+      );
+      setMessage("success", t("app.bulkUpdated", { count: nodeIds.length }));
+    },
+    [mutate, setMessage, t],
+  );
+
+  const handleDeleteBulkNodes = useCallback(
+    (nodeIds: string[]) => {
+      if (nodeIds.length === 0) {
+        return;
+      }
+
+      const nodeIdSet = new Set(nodeIds);
+      mutate(
+        (current) => ({
+          ...current,
+          nodes: current.nodes.filter((node) => !nodeIdSet.has(node.id)),
+          edges: current.edges.filter(
+            (edge) => !nodeIdSet.has(edge.source) && !nodeIdSet.has(edge.target),
+          ),
+        }),
+        true,
+      );
+      setSelectedNodeId(undefined);
+      setSelectedNodeIds([]);
+      setMessage("success", t("app.bulkRemoved", { count: nodeIds.length }));
+    },
+    [mutate, setMessage, t],
   );
 
   const handlePreviewEdge = useCallback(
@@ -822,7 +988,7 @@ function AppShell() {
       }
 
       const savedAt = new Date().toISOString();
-      saveDraftRecord({
+      const draftSaved = saveDraftRecord({
         workspaceKey: nextWorkspaceKey,
         currentProjectId: project.id,
         draftSessionId,
@@ -837,13 +1003,13 @@ function AppShell() {
         document: structuredClone(project.document),
       });
 
-      lastPersistedSignatureRef.current = JSON.stringify(project.document);
+      lastPersistedSignatureRef.current = draftSaved ? JSON.stringify(project.document) : undefined;
       lastVersionSignatureRef.current = JSON.stringify(project.document);
       lastVersionCreatedAtRef.current = Date.now();
       setCurrentProjectId(project.id);
       setLocalVersions(nextVersions);
-      setLastAutoSavedAt(savedAt);
-      replace(structuredClone(project.document), false);
+      setLastAutoSavedAt(draftSaved ? savedAt : undefined);
+      replace(structuredClone(normalizeDiagramDocument(project.document)), false);
       await refreshProjects();
       setMessage("success", t("app.saveSuccess"));
     } catch (error) {
@@ -875,6 +1041,7 @@ function AppShell() {
   const handleCreateNew = useCallback(() => {
     setCurrentProjectId(undefined);
     setSelectedNodeId(undefined);
+    setSelectedNodeIds([]);
     setSelectedEdgeId(undefined);
     setSearchFilters(defaultSearchFilters);
     resetWorkspaceTracking();
@@ -884,11 +1051,13 @@ function AppShell() {
 
   const handleOpenProject = useCallback(
     (project: SavedProject) => {
+      const normalizedDocument = normalizeDiagramDocument(project.document);
       setCurrentProjectId(project.id);
       setSelectedNodeId(undefined);
+      setSelectedNodeIds([]);
       setSelectedEdgeId(undefined);
       setSearchFilters(defaultSearchFilters);
-      replace(structuredClone(project.document), false);
+      replace(structuredClone(normalizedDocument), false);
       setMessage("info", t("app.projectLoaded", { name: project.name }));
     },
     [replace, setMessage, t],
@@ -901,6 +1070,7 @@ function AppShell() {
         if (currentProjectId === project.id) {
           setCurrentProjectId(undefined);
           setSelectedNodeId(undefined);
+          setSelectedNodeIds([]);
           setSelectedEdgeId(undefined);
           setSearchFilters(defaultSearchFilters);
           resetWorkspaceTracking();
@@ -913,6 +1083,19 @@ function AppShell() {
       }
     },
     [currentProjectId, refreshProjects, replace, resetWorkspaceTracking, setMessage, t],
+  );
+
+  const handleCopyProjectViewLink = useCallback(
+    async (project: SavedProject) => {
+      try {
+        const url = new URL(getProjectViewPath(project.id), window.location.origin).toString();
+        await copyTextToClipboard(url);
+        setMessage("success", t("app.viewLinkCopied", { name: project.name }));
+      } catch (error) {
+        setMessage("error", error instanceof Error ? error.message : t("app.viewLinkCopyError"));
+      }
+    },
+    [setMessage, t],
   );
 
   const handleToggleTheme = useCallback(() => {
@@ -992,6 +1175,7 @@ function AppShell() {
 
         setCurrentProjectId(undefined);
         setSelectedNodeId(undefined);
+        setSelectedNodeIds([]);
         setSelectedEdgeId(undefined);
         setSearchFilters(defaultSearchFilters);
         resetWorkspaceTracking();
@@ -1129,6 +1313,7 @@ function AppShell() {
       }
 
       setSelectedNodeId(nodeId);
+      setSelectedNodeIds([nodeId]);
       setSelectedEdgeId(undefined);
       const centerX = node.position.x + ((node.width as number | undefined) ?? 220) / 2;
       const centerY = node.position.y + ((node.height as number | undefined) ?? 72) / 2;
@@ -1147,12 +1332,34 @@ function AppShell() {
         return;
       }
 
-      replace(structuredClone(version.document), true);
+      replace(structuredClone(normalizeDiagramDocument(version.document)), true);
       setSelectedNodeId(undefined);
+      setSelectedNodeIds([]);
       setSelectedEdgeId(undefined);
       setMessage("success", t("app.restoreSuccess", { label: version.label }));
     },
     [localVersions, replace, setMessage, t],
+  );
+
+  const handleExportInventory = useCallback(
+    (kind: "csv" | "pdf") => {
+      const filenameBase =
+        `${diagram.metadata.name.toLowerCase().replace(/\s+/g, "-") || "netchart"}-inventario`;
+      const options = {
+        title: t("inventory.title"),
+        formatDateTime,
+        t,
+      };
+
+      if (kind === "csv") {
+        exportInventoryCsv(matchingNodes, `${filenameBase}.csv`, options);
+      } else {
+        exportInventoryPdf(matchingNodes, `${filenameBase}.pdf`, options);
+      }
+
+      setMessage("success", t("app.inventoryExportDone", { kind: kind.toUpperCase() }));
+    },
+    [diagram.metadata.name, formatDateTime, matchingNodes, setMessage, t],
   );
 
   return (
@@ -1164,6 +1371,7 @@ function AppShell() {
         lastSavedLabel={toolbarSavedLabel}
         showGrid={diagram.metadata.showGrid}
         snapToGrid={diagram.metadata.snapToGrid}
+        showLegend={diagram.metadata.showLegend ?? true}
         canUndo={canUndo}
         canRedo={canRedo}
         busy={isSaving}
@@ -1178,6 +1386,18 @@ function AppShell() {
         onToggleTheme={handleToggleTheme}
         onToggleGrid={handleToggleGrid}
         onToggleSnap={handleToggleSnap}
+        onToggleLegend={() => {
+          mutate(
+            (current) => ({
+              ...current,
+              metadata: {
+                ...current.metadata,
+                showLegend: current.metadata.showLegend === false,
+              },
+            }),
+            true,
+          );
+        }}
       />
 
       <main className="workspace">
@@ -1203,11 +1423,13 @@ function AppShell() {
           onScan={handleRunScan}
           onOpenProject={handleOpenProject}
           onDeleteProject={handleDeleteProject}
+          onCopyProjectViewLink={handleCopyProjectViewLink}
           onApiTokenChange={handleApiTokenChange}
           onCustomIconUpload={handleCustomIconUpload}
           onSearchFiltersChange={setSearchFilters}
           onClearSearchFilters={() => setSearchFilters(defaultSearchFilters)}
           onFocusNode={handleFocusNode}
+          onExportInventory={handleExportInventory}
           onMonitorSettingsChange={setMonitorSettings}
           onRestoreLocalVersion={handleRestoreLocalVersion}
         />
@@ -1241,6 +1463,12 @@ function AppShell() {
             onApply={handleApplyEdge}
             onDelete={handleDeleteEdge}
           />
+        ) : selectedNodes.length > 1 ? (
+          <BulkPropertiesPanel
+            selectedNodes={selectedNodes}
+            onApply={handleApplyBulkNodes}
+            onDelete={handleDeleteBulkNodes}
+          />
         ) : (
           <PropertiesPanel
             selectedNode={selectedNode}
@@ -1260,9 +1488,11 @@ function AppShell() {
 }
 
 export default function App() {
+  const readonlyProjectId = resolveReadonlyProjectId();
+
   return (
     <ReactFlowProvider>
-      <AppShell />
+      {readonlyProjectId ? <ReadonlyProjectView projectId={readonlyProjectId} /> : <AppShell />}
     </ReactFlowProvider>
   );
 }

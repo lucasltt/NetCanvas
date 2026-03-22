@@ -40,7 +40,10 @@ function cloneNode(node: DiagramNode): DiagramNode {
 function encryptDocument(document: DiagramDocument): DiagramDocument {
   return {
     ...document,
-    metadata: { ...document.metadata },
+    metadata: {
+      ...document.metadata,
+      showLegend: document.metadata.showLegend ?? true,
+    },
     customIcons: document.customIcons.map((icon) => ({ ...icon })),
     viewport: { ...document.viewport },
     edges: document.edges.map((edge) => ({
@@ -70,7 +73,10 @@ function encryptDocument(document: DiagramDocument): DiagramDocument {
 function decryptDocument(document: DiagramDocument): DiagramDocument {
   return {
     ...document,
-    metadata: { ...document.metadata },
+    metadata: {
+      ...document.metadata,
+      showLegend: document.metadata.showLegend ?? true,
+    },
     customIcons: document.customIcons.map((icon) => ({ ...icon })),
     viewport: { ...document.viewport },
     edges: document.edges.map((edge) => ({
@@ -127,6 +133,33 @@ export function getProject(id: string) {
     .get(id) as DbProjectRow | undefined;
 
   return row ? mapRow(row) : null;
+}
+
+export function getProjectForView(id: string) {
+  const project = getProject(id);
+  if (!project) {
+    return null;
+  }
+
+  return {
+    ...project,
+    document: {
+      ...project.document,
+      metadata: { ...project.document.metadata },
+      viewport: { ...project.document.viewport },
+      customIcons: project.document.customIcons.map((icon) => ({ ...icon })),
+      edges: project.document.edges.map((edge) => ({
+        ...edge,
+        style: edge.style ? { ...edge.style } : undefined,
+        data: edge.data ? { ...edge.data } : undefined,
+      })),
+      nodes: project.document.nodes.map((node) => {
+        const next = cloneNode(node);
+        next.data.credentials = undefined;
+        return next;
+      }),
+    },
+  };
 }
 
 export function upsertProject(input: {
@@ -201,6 +234,7 @@ export function ensureSeedProject() {
       theme: "dark",
       showGrid: true,
       snapToGrid: false,
+      showLegend: true,
       lastSavedAt: new Date().toISOString(),
     },
     viewport: {

@@ -8,7 +8,7 @@ Aplicativo web para diagramação de redes domésticas e de pequenas empresas, c
 - Backend: Node.js + Express + SQLite (`better-sqlite3`)
 - Scanner: ping sweep, ARP e descoberta mDNS/DNS-SD quando disponível
 - Exportação: PNG, SVG, PDF e JSON
-- Containerização: Docker multi-stage + `docker-compose`
+- Containerização: imagem única Docker multi-stage + `docker-compose`
 
 ## O que já vem funcional
 
@@ -73,7 +73,40 @@ docker compose up --build
 Serviços:
 
 - Aplicação web: [http://localhost:8080](http://localhost:8080)
-- API: [http://localhost:4000/api/health](http://localhost:4000/api/health)
+- API: [http://localhost:8080/api/health](http://localhost:8080/api/health)
+
+### Build manual da imagem única
+
+```bash
+docker build -t seuusuario/netchart:latest .
+```
+
+### Executando o container diretamente
+
+```bash
+docker run -d \
+  --name netchart \
+  -p 8080:4000 \
+  -e APP_SECRET_KEY=troque-esta-chave \
+  -e APP_API_TOKEN= \
+  -v netchart-data:/app/data \
+  seuusuario/netchart:latest
+```
+
+### Publicando no Docker Hub
+
+```bash
+docker login
+docker tag seuusuario/netchart:latest seuusuario/netchart:0.1.0
+docker push seuusuario/netchart:0.1.0
+docker push seuusuario/netchart:latest
+```
+
+## Modo de visualização
+
+- Cada projeto salvo pode gerar um link somente leitura no formato `/view/<project-id>`
+- A interface também permite copiar esse link a partir da aba `Projetos`
+- Esse modo mostra apenas o diagrama, sem edição
 
 ## Observações sobre o scanner
 

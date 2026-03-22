@@ -80,6 +80,7 @@ export interface DiagramDocument {
     theme: ThemeMode;
     showGrid: boolean;
     snapToGrid: boolean;
+    showLegend: boolean;
     lastSavedAt?: string;
   };
   nodes: DiagramNode[];

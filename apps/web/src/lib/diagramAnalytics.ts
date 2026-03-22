@@ -5,7 +5,7 @@ function normalize(value?: string) {
   return (value ?? "").trim().toLowerCase();
 }
 
-function getEffectiveStatus(node: DiagramNode) {
+export function getEffectiveStatus(node: DiagramNode) {
   if (node.data.runtime?.reachable === true) {
     return "active";
   }
