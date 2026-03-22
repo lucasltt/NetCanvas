@@ -1,4 +1,5 @@
 import type { DiagramDocument, DiagramNode, DiagramNodeData, ScanDevice } from "../types";
+import { createId } from "./ids";
 
 export interface DeviceCatalogEntry {
   key: string;
@@ -264,7 +265,7 @@ function baseNodeData(entry: DeviceCatalogEntry): DiagramNodeData {
 }
 
 export function buildNodeFromCatalog(entry: DeviceCatalogEntry, position: { x: number; y: number }): DiagramNode {
-  const id = crypto.randomUUID();
+  const id = createId();
   const nodeType = entry.nodeType ?? "deviceNode";
   const width = nodeType === "groupNode" ? DEFAULT_GROUP_NODE_WIDTH : DEFAULT_DEVICE_NODE_WIDTH;
   const height = nodeType === "groupNode" ? DEFAULT_GROUP_NODE_HEIGHT : DEFAULT_DEVICE_NODE_HEIGHT;

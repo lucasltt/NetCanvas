@@ -5,8 +5,9 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api
+    network_mode: host
     environment:
-      APP_PORT: 4000
+      APP_PORT: 8056
       APP_HOST: 0.0.0.0
       APP_DATA_DIR: /app/data
       APP_SECRET_KEY: change-this-in-production
@@ -14,8 +15,6 @@ services:
       APP_CORS_ORIGIN: "*"
     volumes:
       - api-data:/app/data
-    ports:
-      - "8080:4000"
 
 volumes:
   api-data:

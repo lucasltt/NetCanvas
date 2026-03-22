@@ -28,6 +28,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
 import { createDefaultEdgeData, decorateEdge } from "./lib/edgePresentation";
 import { exportInventoryCsv, exportInventoryPdf } from "./lib/exportInventory";
+import { createId } from "./lib/ids";
 import { useI18n } from "./i18n/provider";
 import {
   buildNodeFromCatalog,
@@ -250,6 +251,19 @@ function formatSavedLabel(
   return t("common.notSavedYet");
 }
 
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return (
+    target.isContentEditable ||
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT"
+  );
+}
+
 function mergeScanResultsIntoDocument(
   current: DiagramDocument,
   devices: ScanDevice[],
@@ -345,7 +359,7 @@ function AppShell() {
   const [scanDevices, setScanDevices] = useState<ScanDevice[]>([]);
   const [interfaces, setInterfaces] = useState<Awaited<ReturnType<typeof fetchInterfaces>>>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string>();
-  const [draftSessionId, setDraftSessionId] = useState<string>(() => crypto.randomUUID());
+  const [draftSessionId, setDraftSessionId] = useState<string>(() => createId());
   const [isSaving, setIsSaving] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [flash, setFlash] = useState<FlashMessage | null>(null);
@@ -626,7 +640,7 @@ function AppShell() {
       }
 
       const nextVersions = saveVersionSnapshot(workspaceKey, {
-        id: crypto.randomUUID(),
+        id: createId(),
         savedAt,
         label: createVersionLabel(diagram.metadata.name, savedAt, formatDateTime, t),
         document: structuredClone(diagram),
@@ -682,7 +696,7 @@ function AppShell() {
         (current) => {
           const nextEdge = decorateEdge({
             ...connection,
-            id: crypto.randomUUID(),
+            id: createId(),
             type: "smoothstep",
             label: t("app.linkLabel"),
             data: createDefaultEdgeData(),
@@ -954,6 +968,41 @@ function AppShell() {
     [mutate],
   );
 
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Delete" || event.defaultPrevented || isEditableTarget(event.target)) {
+        return;
+      }
+
+      if (selectedEdgeId) {
+        event.preventDefault();
+        handleDeleteEdge(selectedEdgeId);
+        return;
+      }
+
+      if (selectedNodeIds.length > 1) {
+        event.preventDefault();
+        handleDeleteBulkNodes(selectedNodeIds);
+        return;
+      }
+
+      if (selectedNodeId) {
+        event.preventDefault();
+        handleDeleteNode(selectedNodeId);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    handleDeleteBulkNodes,
+    handleDeleteEdge,
+    handleDeleteNode,
+    selectedEdgeId,
+    selectedNodeId,
+    selectedNodeIds,
+  ]);
+
   const handleProjectNameChange = useCallback(
     (name: string) => {
       mutate(
@@ -997,7 +1046,7 @@ function AppShell() {
         document: structuredClone(project.document),
       });
       const nextVersions = saveVersionSnapshot(nextWorkspaceKey, {
-        id: crypto.randomUUID(),
+        id: createId(),
         savedAt,
         label: createVersionLabel(project.document.metadata.name, savedAt, formatDateTime, t, "manual"),
         document: structuredClone(project.document),
@@ -1030,7 +1079,7 @@ function AppShell() {
   ]);
 
   const resetWorkspaceTracking = useCallback(() => {
-    setDraftSessionId(crypto.randomUUID());
+    setDraftSessionId(createId());
     setLocalVersions([]);
     setLastAutoSavedAt(undefined);
     lastPersistedSignatureRef.current = undefined;
@@ -1267,7 +1316,7 @@ function AppShell() {
               customIcons: [
                 ...current.customIcons,
                 {
-                  id: crypto.randomUUID(),
+                  id: createId(),
                   name: file.name,
                   mimeType: file.type || "image/png",
                   dataUrl: String(reader.result),

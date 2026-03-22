@@ -72,8 +72,13 @@ docker compose up --build
 
 Serviços:
 
-- Aplicação web: [http://localhost:8080](http://localhost:8080)
-- API: [http://localhost:8080/api/health](http://localhost:8080/api/health)
+- Aplicação web: [http://localhost:8056](http://localhost:8056)
+- API: [http://localhost:8056/api/health](http://localhost:8056/api/health)
+
+Observação:
+
+- O `docker-compose.yml` está otimizado para Linux com `network_mode: host`, porque isso melhora bastante o scanner de rede.
+- Em Docker Desktop para Windows/macOS, o modo `host` não se comporta da mesma forma. Nesses casos, prefira rodar localmente fora do Docker para usar o scanner com mais fidelidade.
 
 ### Build manual da imagem única
 
@@ -81,12 +86,28 @@ Serviços:
 docker build -t seuusuario/netchart:latest .
 ```
 
-### Executando o container diretamente
+### Executando o container diretamente no Linux com scanner melhor
 
 ```bash
 docker run -d \
   --name netchart \
-  -p 8080:4000 \
+  --network host \
+  -e APP_PORT=8056 \
+  -e APP_SECRET_KEY=troque-esta-chave \
+  -e APP_API_TOKEN= \
+  -v netchart-data:/app/data \
+  seuusuario/netchart:latest
+```
+
+### Executando o container diretamente com bridge
+
+Se você quiser manter o modo tradicional com mapeamento de porta:
+
+```bash
+docker run -d \
+  --name netchart \
+  -p 8056:8056 \
+  -e APP_PORT=8056 \
   -e APP_SECRET_KEY=troque-esta-chave \
   -e APP_API_TOKEN= \
   -v netchart-data:/app/data \
@@ -110,8 +131,9 @@ docker push seuusuario/netchart:latest
 
 ## Observações sobre o scanner
 
-- A descoberta por `ping` e `arp` funciona melhor quando a API roda diretamente no host.
-- Em containers Docker, a visibilidade da rede local depende do modo de rede e do sistema operacional.
+- A descoberta por `ping` e `arp` funciona melhor quando a API roda diretamente no host ou em container com `network_mode: host` no Linux.
+- A imagem Docker já inclui `ping` e `arp` para melhorar a varredura.
+- Em containers Docker com bridge, a visibilidade da rede local depende do modo de rede e do sistema operacional.
 - A camada mDNS/DNS-SD tenta descobrir serviços comuns (`http`, `https`, `workstation`, `ssh`, `ipp`, `printer`) e é tratada como complementar.
 
 ## Scripts úteis
