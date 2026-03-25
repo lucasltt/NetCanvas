@@ -1,4 +1,4 @@
-import { findCatalogEntry } from "./deviceCatalog";
+import { findCatalogEntry, type DeviceCatalogEntry } from "./deviceCatalog";
 import type { DiagramNode, DiagramSummary, SearchFilters } from "../types";
 
 function normalize(value?: string) {
@@ -27,7 +27,11 @@ export function hasActiveFilters(filters: SearchFilters) {
   );
 }
 
-export function matchesNodeFilters(node: DiagramNode, filters: SearchFilters) {
+export function matchesNodeFilters(
+  node: DiagramNode,
+  filters: SearchFilters,
+  catalogEntries: DeviceCatalogEntry[] = [],
+) {
   const query = normalize(filters.query);
   const queryHaystack = [
     node.data.label,
@@ -37,7 +41,7 @@ export function matchesNodeFilters(node: DiagramNode, filters: SearchFilters) {
     node.data.model,
     node.data.location,
     node.data.notes,
-    findCatalogEntry(node.data.deviceType).label,
+    findCatalogEntry(node.data.deviceType, catalogEntries).label,
   ]
     .filter(Boolean)
     .join(" ")
@@ -66,7 +70,11 @@ export function matchesNodeFilters(node: DiagramNode, filters: SearchFilters) {
   return true;
 }
 
-export function summarizeDiagram(nodes: DiagramNode[], matchingNodeIds: Set<string>): DiagramSummary {
+export function summarizeDiagram(
+  nodes: DiagramNode[],
+  matchingNodeIds: Set<string>,
+  catalogEntries: DeviceCatalogEntry[] = [],
+): DiagramSummary {
   const byType = new Map<string, number>();
   let activeNodes = 0;
   let offlineNodes = 0;
@@ -112,7 +120,7 @@ export function summarizeDiagram(nodes: DiagramNode[], matchingNodeIds: Set<stri
     byType: [...byType.entries()]
       .map(([key, count]) => ({
         key,
-        label: findCatalogEntry(key).label,
+        label: findCatalogEntry(key, catalogEntries).label,
         count,
       }))
       .sort((left, right) => right.count - left.count)

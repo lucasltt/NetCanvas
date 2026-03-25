@@ -33,8 +33,13 @@ import { useI18n } from "./i18n/provider";
 import {
   buildNodeFromCatalog,
   buildNodeFromScan,
+  calculateDeviceNodeHeight,
   createBlankDocument,
+  deviceCatalog as baseDeviceCatalog,
   findCatalogEntry,
+  getDefaultBrandAndModel,
+  getDeviceCatalog,
+  normalizeDeviceProfile,
   normalizeDiagramDocument,
   sanitizeImportedDocument,
 } from "./lib/deviceCatalog";
@@ -57,6 +62,7 @@ import type {
   DiagramNode,
   DiagramNodeData,
   FlashMessage,
+  DeviceProfile,
   LocalVersionSnapshot,
   MonitorSettings,
   SavedProject,
@@ -393,6 +399,17 @@ function AppShell() {
     () => diagram.edges.find((edge) => edge.id === selectedEdgeId),
     [diagram.edges, selectedEdgeId],
   );
+  const catalogEntries = useMemo(
+    () => getDeviceCatalog(diagram.customDeviceProfiles),
+    [diagram.customDeviceProfiles],
+  );
+  const knownMacAddresses = useMemo(
+    () =>
+      diagram.nodes
+        .map((node) => normalizeMacAddress(node.data.macAddress))
+        .filter((value): value is string => Boolean(value)),
+    [diagram.nodes],
+  );
 
   const workspaceKey = useMemo(
     () => buildWorkspaceKey(currentProjectId, draftSessionId),
@@ -408,14 +425,14 @@ function AppShell() {
   const diagramSignature = useMemo(() => JSON.stringify(diagram), [diagram]);
 
   const matchingNodes = useMemo(
-    () => diagram.nodes.filter((node) => matchesNodeFilters(node, searchFilters)),
-    [diagram.nodes, searchFilters],
+    () => diagram.nodes.filter((node) => matchesNodeFilters(node, searchFilters, catalogEntries)),
+    [catalogEntries, diagram.nodes, searchFilters],
   );
   const matchingNodeIds = useMemo(() => new Set(matchingNodes.map((node) => node.id)), [matchingNodes]);
   const filtersActive = useMemo(() => hasActiveFilters(searchFilters), [searchFilters]);
   const summary = useMemo(
-    () => summarizeDiagram(diagram.nodes, matchingNodeIds),
-    [diagram.nodes, matchingNodeIds],
+    () => summarizeDiagram(diagram.nodes, matchingNodeIds, catalogEntries),
+    [catalogEntries, diagram.nodes, matchingNodeIds],
   );
 
   const canvasDocument = useMemo(() => {
@@ -731,26 +748,40 @@ function AppShell() {
       });
 
       if (parsed.kind === "catalog") {
-        const entry = findCatalogEntry(parsed.deviceType);
+        const entry = findCatalogEntry(parsed.deviceType, diagram.customDeviceProfiles);
+        const nextNode = {
+          ...buildNodeFromCatalog(entry, position),
+          selected: true,
+        };
         mutate(
           (current) => ({
             ...current,
-            nodes: [...current.nodes, buildNodeFromCatalog(entry, position)],
+            nodes: [...current.nodes.map((node) => ({ ...node, selected: false })), nextNode],
           }),
           true,
         );
+        setSelectedNodeId(nextNode.id);
+        setSelectedNodeIds([nextNode.id]);
+        setSelectedEdgeId(undefined);
         return;
       }
 
+      const nextNode = {
+        ...buildNodeFromScan(parsed.device, position, diagram.customDeviceProfiles),
+        selected: true,
+      };
       mutate(
         (current) => ({
           ...current,
-          nodes: [...current.nodes, buildNodeFromScan(parsed.device, position)],
+          nodes: [...current.nodes.map((node) => ({ ...node, selected: false })), nextNode],
         }),
         true,
       );
+      setSelectedNodeId(nextNode.id);
+      setSelectedNodeIds([nextNode.id]);
+      setSelectedEdgeId(undefined);
     },
-    [mutate],
+    [diagram.customDeviceProfiles, mutate],
   );
 
   const handleDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
@@ -793,7 +824,27 @@ function AppShell() {
       mutate(
         (current) => ({
           ...current,
-          nodes: current.nodes.map((node) => (node.id === nodeId ? { ...node, data } : node)),
+          nodes: current.nodes.map((node) => {
+            if (node.id !== nodeId) {
+              return node;
+            }
+
+            if (node.type === "groupNode") {
+              return { ...node, data };
+            }
+
+            const nextHeight = calculateDeviceNodeHeight(data.inputPorts, data.outputPorts);
+            return {
+              ...node,
+              data,
+              height: nextHeight,
+              measured: {
+                ...(node.measured ?? {}),
+                width: typeof node.width === "number" ? node.width : 300,
+                height: nextHeight,
+              },
+            };
+          }),
         }),
         true,
       );
@@ -807,7 +858,27 @@ function AppShell() {
       mutate(
         (current) => ({
           ...current,
-          nodes: current.nodes.map((node) => (node.id === nodeId ? { ...node, data } : node)),
+          nodes: current.nodes.map((node) => {
+            if (node.id !== nodeId) {
+              return node;
+            }
+
+            if (node.type === "groupNode") {
+              return { ...node, data };
+            }
+
+            const nextHeight = calculateDeviceNodeHeight(data.inputPorts, data.outputPorts);
+            return {
+              ...node,
+              data,
+              height: nextHeight,
+              measured: {
+                ...(node.measured ?? {}),
+                width: typeof node.width === "number" ? node.width : 300,
+                height: nextHeight,
+              },
+            };
+          }),
         }),
         false,
       );
@@ -849,15 +920,18 @@ function AppShell() {
             let data = { ...node.data };
 
             if (draft.deviceType) {
-              const entry = findCatalogEntry(draft.deviceType);
+              const entry = findCatalogEntry(draft.deviceType, diagram.customDeviceProfiles);
+              const defaults = getDefaultBrandAndModel(entry);
               data = {
                 ...data,
                 deviceType: entry.key,
-                brand: entry.brandSuggestions[0] ?? data.brand,
-                model: entry.modelSuggestions[0] ?? data.model,
+                brand: defaults.brand || data.brand,
+                model: defaults.model || data.model,
                 fillColor: draft.applyFillColor ? draft.fillColor : entry.fillColor,
                 accentColor: draft.applyAccentColor ? draft.accentColor : entry.accentColor,
                 icon: { kind: "preset" as const, value: entry.icon },
+                inputPorts: entry.nodeType === "groupNode" ? 0 : entry.inputPorts ?? data.inputPorts ?? 1,
+                outputPorts: entry.nodeType === "groupNode" ? 0 : entry.outputPorts ?? data.outputPorts ?? 1,
               };
             }
 
@@ -896,7 +970,7 @@ function AppShell() {
       );
       setMessage("success", t("app.bulkUpdated", { count: nodeIds.length }));
     },
-    [mutate, setMessage, t],
+    [diagram.customDeviceProfiles, mutate, setMessage, t],
   );
 
   const handleDeleteBulkNodes = useCallback(
@@ -1332,6 +1406,46 @@ function AppShell() {
     [mutate],
   );
 
+  const handleUpsertDeviceProfile = useCallback(
+    (profile: DeviceProfile) => {
+      const normalized = normalizeDeviceProfile(profile);
+      mutate(
+        (current) => {
+          const nextProfiles = [
+            ...current.customDeviceProfiles.filter((item) => item.key !== normalized.key),
+            normalized,
+          ].sort((left, right) => left.label.localeCompare(right.label));
+
+          return {
+            ...current,
+            customDeviceProfiles: nextProfiles,
+          };
+        },
+        true,
+      );
+      setMessage("success", t("app.catalogSaved", { name: normalized.label }));
+    },
+    [mutate, setMessage, t],
+  );
+
+  const handleDeleteDeviceProfile = useCallback(
+    (key: string) => {
+      const isBaseProfile = baseDeviceCatalog.some((item) => item.key === key);
+      mutate(
+        (current) => ({
+          ...current,
+          customDeviceProfiles: current.customDeviceProfiles.filter((item) => item.key !== key),
+        }),
+        true,
+      );
+      setMessage(
+        "info",
+        isBaseProfile ? t("app.catalogReset", { key }) : t("app.catalogRemoved", { key }),
+      );
+    },
+    [mutate, setMessage, t],
+  );
+
   const handleViewportChange = useCallback(
     (viewport: DiagramDocument["viewport"]) => {
       const unchanged =
@@ -1398,6 +1512,7 @@ function AppShell() {
         title: t("inventory.title"),
         formatDateTime,
         t,
+        catalogEntries,
       };
 
       if (kind === "csv") {
@@ -1408,7 +1523,7 @@ function AppShell() {
 
       setMessage("success", t("app.inventoryExportDone", { kind: kind.toUpperCase() }));
     },
-    [diagram.metadata.name, formatDateTime, matchingNodes, setMessage, t],
+    [catalogEntries, diagram.metadata.name, formatDateTime, matchingNodes, setMessage, t],
   );
 
   return (
@@ -1452,6 +1567,7 @@ function AppShell() {
       <main className="workspace">
         <Sidebar
           activeTab={sidebarTab}
+          deviceCatalog={catalogEntries}
           customIcons={diagram.customIcons}
           projects={projects}
           currentProjectId={currentProjectId}
@@ -1467,6 +1583,7 @@ function AppShell() {
           workspaceLabel={workspaceLabel}
           localVersions={localVersions}
           lastAutoSavedAt={lastAutoSavedAt}
+          knownMacAddresses={knownMacAddresses}
           onTabChange={setSidebarTab}
           onScanOptionsChange={setScanOptions}
           onScan={handleRunScan}
@@ -1481,6 +1598,8 @@ function AppShell() {
           onExportInventory={handleExportInventory}
           onMonitorSettingsChange={setMonitorSettings}
           onRestoreLocalVersion={handleRestoreLocalVersion}
+          onUpsertDeviceProfile={handleUpsertDeviceProfile}
+          onDeleteDeviceProfile={handleDeleteDeviceProfile}
         />
 
         <section className="workspace__canvas">
@@ -1514,6 +1633,7 @@ function AppShell() {
           />
         ) : selectedNodes.length > 1 ? (
           <BulkPropertiesPanel
+            deviceCatalog={catalogEntries}
             selectedNodes={selectedNodes}
             onApply={handleApplyBulkNodes}
             onDelete={handleDeleteBulkNodes}
@@ -1521,6 +1641,7 @@ function AppShell() {
         ) : (
           <PropertiesPanel
             selectedNode={selectedNode}
+            deviceCatalog={catalogEntries}
             allNodes={diagram.nodes}
             customIcons={diagram.customIcons}
             onPreview={handlePreviewNode}

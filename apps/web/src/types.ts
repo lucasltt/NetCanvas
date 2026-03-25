@@ -2,7 +2,7 @@ import type { Edge, Node, Viewport } from "@xyflow/react";
 
 export type DeviceStatus = "active" | "inactive" | "warning" | "unknown";
 export type ThemeMode = "light" | "dark";
-export type SidebarTab = "library" | "scanner" | "insights" | "projects";
+export type SidebarTab = "library" | "scanner" | "insights" | "projects" | "catalog";
 export type ExportKind = "png" | "svg" | "pdf" | "json";
 export type LinkType = "ethernet" | "fiber" | "wifi" | "vpn" | "serial" | "power";
 export type LinkMode = "access" | "trunk" | "uplink" | "lan" | "wan";
@@ -26,6 +26,21 @@ export interface RuntimeStatus {
   openPorts?: number[];
 }
 
+export interface DeviceProfile {
+  key: string;
+  label: string;
+  description: string;
+  icon: string;
+  fillColor: string;
+  accentColor: string;
+  brandSuggestions: string[];
+  modelSuggestions: string[];
+  brandModels?: Record<string, string[]>;
+  inputPorts?: number;
+  outputPorts?: number;
+  nodeType?: "deviceNode" | "groupNode";
+}
+
 export interface DiagramNodeData extends Record<string, unknown> {
   label: string;
   deviceType: string;
@@ -43,9 +58,13 @@ export interface DiagramNodeData extends Record<string, unknown> {
   accentColor: string;
   icon: IconReference;
   showLabel: boolean;
+  inputPorts?: number;
+  outputPorts?: number;
+  deviceTypeLabel?: string;
   groupTag?: string;
   subnet?: string;
   runtime?: RuntimeStatus;
+  wifiLinked?: boolean;
 }
 
 export type DiagramNode = Node<DiagramNodeData, "deviceNode" | "groupNode">;
@@ -87,6 +106,7 @@ export interface DiagramDocument {
   edges: DiagramEdge[];
   viewport: Viewport;
   customIcons: CustomIconAsset[];
+  customDeviceProfiles: DeviceProfile[];
 }
 
 export interface SavedProject {

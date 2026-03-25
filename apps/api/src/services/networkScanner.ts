@@ -69,8 +69,11 @@ const serviceByPort: Record<number, string> = {
   554: "RTSP",
   631: "IPP",
   1883: "MQTT",
+  3074: "Console",
   3389: "RDP",
   5000: "NAS",
+  8008: "Cast",
+  8009: "Cast TLS",
   8080: "HTTP alt",
   8291: "WinBox",
   8443: "HTTPS alt",
@@ -87,6 +90,8 @@ const deviceTypeLabels: Record<string, string> = {
   switch: "Switch",
   computer: "Computador",
   server: "Servidor",
+  television: "Televisão",
+  console: "Console",
   raspberrypi: "Raspberry Pi",
   wifi: "Wi-Fi",
   camera: "Câmera IP",
@@ -251,8 +256,11 @@ async function probeCommonPorts(ipAddress: string, timeoutMs: number) {
     554,
     631,
     1883,
+    3074,
     3389,
     5000,
+    8008,
+    8009,
     8080,
     8291,
     8443,
@@ -391,6 +399,38 @@ function inferDeviceProfile(input: {
   }
   if (openPorts.includes(9100) || openPorts.includes(631) || openPorts.includes(515)) {
     addScore("printer", 64, "portas típicas de impressão");
+  }
+
+  if (
+    normalized.includes("tv") ||
+    normalized.includes("bravia") ||
+    normalized.includes("roku") ||
+    normalized.includes("chromecast") ||
+    normalized.includes("webos")
+  ) {
+    addScore("television", 66, "nome compatível com televisão");
+  }
+  if (openPorts.includes(8008) || openPorts.includes(8009)) {
+    addScore("television", 38, "serviços típicos de smart TV/cast");
+  }
+  if (vendorHint.includes("samsung") || vendorHint.includes("lg") || vendorHint.includes("sony")) {
+    addScore("television", 18, `fabricante ${input.vendorHint}`);
+  }
+
+  if (
+    normalized.includes("playstation") ||
+    normalized.includes("ps5") ||
+    normalized.includes("xbox") ||
+    normalized.includes("steamdeck") ||
+    normalized.includes("nintendo")
+  ) {
+    addScore("console", 72, "nome compatível com console");
+  }
+  if (openPorts.includes(3074)) {
+    addScore("console", 42, "porta típica de console aberta");
+  }
+  if (vendorHint.includes("sony") || vendorHint.includes("microsoft") || vendorHint.includes("nintendo")) {
+    addScore("console", 18, `fabricante ${input.vendorHint}`);
   }
 
   if (

@@ -195,7 +195,7 @@ export function ConnectionPropertiesPanel({
                 <textarea
                   rows={4}
                   value={draft.notes ?? ""}
-                  onChange={(event) => updateDraft({ ...draft, notes: event.target.value }, false)}
+                  onChange={(event) => updateDraft({ ...draft, notes: event.target.value })}
                 />
               </label>
             </div>

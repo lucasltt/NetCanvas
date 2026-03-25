@@ -1,4 +1,5 @@
 import { memo, useMemo, type CSSProperties } from "react";
+import { Wifi } from "lucide-react";
 import {
   Background,
   BackgroundVariant,
@@ -43,6 +44,21 @@ function DeviceIcon({ data }: { data: DiagramNodeData }) {
   return <Icon size={22} strokeWidth={2.1} />;
 }
 
+function buildHandleOffsets(count: number) {
+  if (count <= 0) {
+    return [];
+  }
+
+  if (count <= 1) {
+    return [50];
+  }
+
+  const padding = count <= 2 ? 24 : count <= 4 ? 20 : count <= 8 ? 16 : count <= 16 ? 12 : 9;
+  const usable = Math.max(0, 100 - padding * 2);
+  const step = usable / Math.max(1, count - 1);
+  return Array.from({ length: count }, (_, index) => padding + step * index);
+}
+
 const DeviceNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
   const { t } = useI18n();
   const runtimeState = data.runtime?.reachable;
@@ -66,23 +82,62 @@ const DeviceNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
         } as CSSProperties
       }
     >
-      <Handle type="target" position={Position.Left} />
+      {(() => {
+        const inputCount = Math.max(0, Math.min(64, Math.round(data.inputPorts ?? 1)));
+        const isCompact = inputCount > 12;
+        return buildHandleOffsets(inputCount).map((offset, index) => (
+          <Handle
+            key={`in-${index + 1}`}
+            id={`in-${index + 1}`}
+            type="target"
+            position={Position.Left}
+            className={`node-card__handle ${isCompact ? "is-compact" : ""}`}
+            style={{ top: `${offset}%` }}
+          />
+        ));
+      })()}
       <div className="node-card__icon">
         <DeviceIcon data={data} />
       </div>
       <div className="node-card__text">
         <strong>{data.label}</strong>
-        {data.showLabel && <span>{data.ipAddress || data.model || findCatalogEntry(data.deviceType).label}</span>}
+        {data.showLabel && (
+          <span>{data.ipAddress || data.model || data.deviceTypeLabel || findCatalogEntry(data.deviceType).label}</span>
+        )}
       </div>
-      <div
-        className={`node-card__status is-${status}`}
-        title={statusLabel}
-        aria-label={statusLabel}
-        role="img"
-      >
-        <span className="node-card__status-dot" />
+      <div className="node-card__signals">
+        <div
+          className={`node-card__status is-${status}`}
+          title={statusLabel}
+          aria-label={statusLabel}
+          role="img"
+        >
+          <span className="node-card__status-dot" />
+        </div>
+        {data.wifiLinked && (
+          <div
+            className="node-card__wireless"
+            title={t("canvas.wifiLinked")}
+            aria-label={t("canvas.wifiLinked")}
+          >
+            <Wifi size={12} strokeWidth={2.1} />
+          </div>
+        )}
       </div>
-      <Handle type="source" position={Position.Right} />
+      {(() => {
+        const outputCount = Math.max(0, Math.min(64, Math.round(data.outputPorts ?? 1)));
+        const isCompact = outputCount > 12;
+        return buildHandleOffsets(outputCount).map((offset, index) => (
+          <Handle
+            key={`out-${index + 1}`}
+            id={`out-${index + 1}`}
+            type="source"
+            position={Position.Right}
+            className={`node-card__handle ${isCompact ? "is-compact" : ""}`}
+            style={{ top: `${offset}%` }}
+          />
+        ));
+      })()}
     </div>
   );
 });
@@ -151,6 +206,24 @@ export function DiagramCanvas({
   onNodeDragStop,
 }: DiagramCanvasProps) {
   const { t } = useI18n();
+  const nodes = useMemo<DiagramNode[]>(() => {
+    const wifiLinkedNodeIds = new Set<string>();
+    document.edges.forEach((edge) => {
+      if ((edge.data?.linkType ?? "ethernet") === "wifi") {
+        wifiLinkedNodeIds.add(edge.source);
+        wifiLinkedNodeIds.add(edge.target);
+      }
+    });
+
+    return document.nodes.map((node) => ({
+      ...node,
+      data: {
+        ...node.data,
+        wifiLinked: wifiLinkedNodeIds.has(node.id),
+        deviceTypeLabel: findCatalogEntry(node.data.deviceType, document.customDeviceProfiles).label,
+      },
+    }));
+  }, [document.customDeviceProfiles, document.edges, document.nodes]);
   const minimapNodeColor = useMemo(
     () => (node: DiagramNode) => node.data.accentColor || "#53d1b6",
     [],
@@ -160,8 +233,8 @@ export function DiagramCanvas({
     [],
   );
   const visibleNodes = useMemo(
-    () => document.nodes.filter((node) => !node.hidden),
-    [document.nodes],
+    () => nodes.filter((node) => !node.hidden),
+    [nodes],
   );
   const visibleEdges = useMemo(
     () => document.edges.filter((edge) => !edge.hidden),
@@ -177,12 +250,12 @@ export function DiagramCanvas({
         .map(([key, count]) => ({
           key,
           count,
-          label: findCatalogEntry(key).label,
-          iconKey: findCatalogEntry(key).icon,
+          label: findCatalogEntry(key, document.customDeviceProfiles).label,
+          iconKey: findCatalogEntry(key, document.customDeviceProfiles).icon,
         }))
         .sort((left, right) => right.count - left.count)
         .slice(0, 6),
-    [visibleNodes],
+    [document.customDeviceProfiles, visibleNodes],
   );
   const legendStatuses = useMemo(
     () =>
@@ -211,7 +284,7 @@ export function DiagramCanvas({
       onDragOver={readOnly ? undefined : onDragOver}
     >
       <ReactFlow
-        nodes={document.nodes}
+        nodes={nodes}
         edges={document.edges}
         nodeTypes={nodeTypes}
         viewport={document.viewport}

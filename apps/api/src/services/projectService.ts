@@ -17,6 +17,19 @@ interface DbProjectRow {
   updated_at: string;
 }
 
+function cloneProfile(profile: DiagramDocument["customDeviceProfiles"][number]) {
+  return {
+    ...profile,
+    brandSuggestions: [...(profile.brandSuggestions ?? [])],
+    modelSuggestions: [...(profile.modelSuggestions ?? [])],
+    brandModels: profile.brandModels
+      ? Object.fromEntries(
+          Object.entries(profile.brandModels).map(([brand, models]) => [brand, [...models]]),
+        )
+      : undefined,
+  };
+}
+
 function cloneNode(node: DiagramNode): DiagramNode {
   return {
     ...node,
@@ -29,6 +42,8 @@ function cloneNode(node: DiagramNode): DiagramNode {
           }
         : undefined,
       runtime: node.data.runtime ? { ...node.data.runtime } : undefined,
+      inputPorts: node.data.inputPorts,
+      outputPorts: node.data.outputPorts,
       icon:
         node.data.icon.kind === "custom"
           ? { ...node.data.icon }
@@ -44,6 +59,7 @@ function encryptDocument(document: DiagramDocument): DiagramDocument {
       ...document.metadata,
       showLegend: document.metadata.showLegend ?? true,
     },
+    customDeviceProfiles: (document.customDeviceProfiles ?? []).map((profile) => cloneProfile(profile)),
     customIcons: document.customIcons.map((icon) => ({ ...icon })),
     viewport: { ...document.viewport },
     edges: document.edges.map((edge) => ({
@@ -77,6 +93,7 @@ function decryptDocument(document: DiagramDocument): DiagramDocument {
       ...document.metadata,
       showLegend: document.metadata.showLegend ?? true,
     },
+    customDeviceProfiles: (document.customDeviceProfiles ?? []).map((profile) => cloneProfile(profile)),
     customIcons: document.customIcons.map((icon) => ({ ...icon })),
     viewport: { ...document.viewport },
     edges: document.edges.map((edge) => ({
@@ -147,6 +164,9 @@ export function getProjectForView(id: string) {
       ...project.document,
       metadata: { ...project.document.metadata },
       viewport: { ...project.document.viewport },
+      customDeviceProfiles: (project.document.customDeviceProfiles ?? []).map((profile) =>
+        cloneProfile(profile),
+      ),
       customIcons: project.document.customIcons.map((icon) => ({ ...icon })),
       edges: project.document.edges.map((edge) => ({
         ...edge,
@@ -243,6 +263,7 @@ export function ensureSeedProject() {
       zoom: 0.9,
     },
     customIcons: [],
+    customDeviceProfiles: [],
     nodes: [
       {
         id: "router-1",
@@ -264,6 +285,8 @@ export function ensureSeedProject() {
           accentColor: "#53d1b6",
           icon: { kind: "preset", value: "router" },
           showLabel: true,
+          inputPorts: 1,
+          outputPorts: 1,
           subnet: "192.168.10.0/24",
           credentials: {
             username: "admin",
@@ -291,6 +314,8 @@ export function ensureSeedProject() {
           accentColor: "#7dd3fc",
           icon: { kind: "preset", value: "switch" },
           showLabel: true,
+          inputPorts: 1,
+          outputPorts: 12,
           groupTag: "core",
         },
       },
@@ -312,6 +337,8 @@ export function ensureSeedProject() {
           accentColor: "#f97316",
           icon: { kind: "preset", value: "camera" },
           showLabel: true,
+          inputPorts: 1,
+          outputPorts: 0,
           groupTag: "cftv",
         },
       },
@@ -333,6 +360,8 @@ export function ensureSeedProject() {
           accentColor: "#f4b740",
           icon: { kind: "preset", value: "wifi" },
           showLabel: true,
+          inputPorts: 1,
+          outputPorts: 0,
           groupTag: "wireless",
         },
       },

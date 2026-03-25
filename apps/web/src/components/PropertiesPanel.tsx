@@ -3,10 +3,10 @@ import { Check, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../i18n/provider";
 import {
-  deviceCatalog,
-  getBrandSuggestions,
-  getModelSuggestions,
+  getDefaultBrandAndModel,
+  getModelsForBrand,
   locationSuggestions,
+  type DeviceCatalogEntry,
 } from "../lib/deviceCatalog";
 import {
   type ValidationIssue,
@@ -18,6 +18,7 @@ import type { CustomIconAsset, DiagramNode, DiagramNodeData } from "../types";
 
 interface PropertiesPanelProps {
   selectedNode?: DiagramNode;
+  deviceCatalog: DeviceCatalogEntry[];
   allNodes: DiagramNode[];
   customIcons: CustomIconAsset[];
   onPreview(nodeId: string, data: DiagramNodeData): void;
@@ -36,10 +37,13 @@ const emptyData: DiagramNodeData = {
   accentColor: "#60a5fa",
   icon: { kind: "preset", value: "computer" },
   showLabel: true,
+  inputPorts: 1,
+  outputPorts: 1,
 };
 
 export function PropertiesPanel({
   selectedNode,
+  deviceCatalog,
   allNodes,
   customIcons,
   onPreview,
@@ -53,15 +57,22 @@ export function PropertiesPanel({
     setDraft(selectedNode?.data ?? emptyData);
   }, [selectedNode]);
 
-  const brandSuggestions = useMemo(() => getBrandSuggestions(draft.deviceType), [draft.deviceType]);
-  const modelSuggestions = useMemo(() => getModelSuggestions(draft.deviceType), [draft.deviceType]);
+  const selectedTypeProfile = useMemo(
+    () => deviceCatalog.find((item) => item.key === draft.deviceType),
+    [deviceCatalog, draft.deviceType],
+  );
+  const brandSuggestions = selectedTypeProfile?.brandSuggestions ?? [];
+  const modelSuggestions = useMemo(
+    () => (selectedTypeProfile ? getModelsForBrand(selectedTypeProfile, draft.brand) : []),
+    [draft.brand, selectedTypeProfile],
+  );
   const listPrefix = selectedNode?.id ?? "device";
   const availableTypes = useMemo(
     () =>
       deviceCatalog.filter((item) =>
         selectedNode?.type === "groupNode" ? item.nodeType === "groupNode" : item.nodeType !== "groupNode",
       ),
-    [selectedNode?.type],
+    [deviceCatalog, selectedNode?.type],
   );
   const ipIssues = useMemo(
     () => (selectedNode ? validateIpAddress(draft.ipAddress, allNodes, selectedNode.id) : []),
@@ -114,21 +125,50 @@ export function PropertiesPanel({
     }
   }
 
+  useEffect(() => {
+    if (!selectedNode || selectedNode.type === "groupNode" || !selectedTypeProfile) {
+      return;
+    }
+
+    setDraft((current) => {
+      const currentBrand = current.brand ?? "";
+      const currentModel = current.model ?? "";
+      const nextBrand = brandSuggestions.includes(currentBrand) ? currentBrand : (brandSuggestions[0] ?? "");
+      const availableModels = getModelsForBrand(selectedTypeProfile, nextBrand);
+      const nextModel = availableModels.includes(currentModel) ? currentModel : (availableModels[0] ?? "");
+
+      if (nextBrand === currentBrand && nextModel === currentModel) {
+        return current;
+      }
+
+      const next = {
+        ...current,
+        brand: nextBrand,
+        model: nextModel,
+      };
+      onPreview(selectedNode.id, next);
+      return next;
+    });
+  }, [brandSuggestions, onPreview, selectedNode, selectedTypeProfile]);
+
   function applyTypePreset(nextType: string) {
     const entry = deviceCatalog.find((item) => item.key === nextType);
     if (!entry) {
       return;
     }
+    const defaults = getDefaultBrandAndModel(entry);
 
     updateDraft(
       {
         ...draft,
         deviceType: nextType,
-        brand: entry.brandSuggestions[0] ?? draft.brand,
-        model: entry.modelSuggestions[0] ?? draft.model,
+        brand: defaults.brand || draft.brand,
+        model: defaults.model || draft.model,
         fillColor: entry.fillColor,
         accentColor: entry.accentColor,
         icon: { kind: "preset", value: entry.icon },
+        inputPorts: entry.nodeType === "groupNode" ? 0 : entry.inputPorts ?? draft.inputPorts ?? 1,
+        outputPorts: entry.nodeType === "groupNode" ? 0 : entry.outputPorts ?? draft.outputPorts ?? 1,
       },
       { preview: true },
     );
@@ -169,7 +209,9 @@ export function PropertiesPanel({
                 <span>{t("properties.name")}</span>
                 <input
                   value={draft.label}
-                  onChange={(event) => setDraft({ ...draft, label: event.target.value })}
+                  onChange={(event) =>
+                    updateDraft({ ...draft, label: event.target.value }, { preview: true })
+                  }
                 />
               </label>
 
@@ -194,7 +236,9 @@ export function PropertiesPanel({
                   <input
                     list={`${listPrefix}-locations`}
                     value={draft.location ?? ""}
-                    onChange={(event) => setDraft({ ...draft, location: event.target.value })}
+                    onChange={(event) =>
+                      updateDraft({ ...draft, location: event.target.value }, { preview: true })
+                    }
                   />
                   <datalist id={`${listPrefix}-locations`}>
                     {locationSuggestions.map((location) => (
@@ -207,29 +251,54 @@ export function PropertiesPanel({
               <div className="field-row">
                 <label className="field">
                   <span>{t("properties.brand")}</span>
-                  <input
-                    list={`${listPrefix}-brands`}
+                  <select
+                    className="field-control field-control--select"
                     value={draft.brand ?? ""}
-                    onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
-                  />
-                  <datalist id={`${listPrefix}-brands`}>
-                    {brandSuggestions.map((brand) => (
-                      <option key={brand} value={brand} />
-                    ))}
-                  </datalist>
+                    onChange={(event) => {
+                      const nextBrand = event.target.value;
+                      const nextModels = selectedTypeProfile ? getModelsForBrand(selectedTypeProfile, nextBrand) : [];
+                      updateDraft(
+                        {
+                          ...draft,
+                          brand: nextBrand,
+                          model: nextModels[0] ?? "",
+                        },
+                        { preview: true },
+                      );
+                    }}
+                    disabled={brandSuggestions.length === 0}
+                  >
+                    {brandSuggestions.length === 0 ? (
+                      <option value="">{t("properties.noBrandSuggestions")}</option>
+                    ) : (
+                      brandSuggestions.map((brand) => (
+                        <option key={`brand-option-${brand}`} value={brand}>
+                          {brand}
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </label>
                 <label className="field">
                   <span>{t("properties.model")}</span>
-                  <input
-                    list={`${listPrefix}-models`}
+                  <select
+                    className="field-control field-control--select"
                     value={draft.model ?? ""}
-                    onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                  />
-                  <datalist id={`${listPrefix}-models`}>
-                    {modelSuggestions.map((model) => (
-                      <option key={model} value={model} />
-                    ))}
-                  </datalist>
+                    onChange={(event) =>
+                      updateDraft({ ...draft, model: event.target.value }, { preview: true })
+                    }
+                    disabled={modelSuggestions.length === 0}
+                  >
+                    {modelSuggestions.length === 0 ? (
+                      <option value="">{t("properties.noModelSuggestions")}</option>
+                    ) : (
+                      modelSuggestions.map((model) => (
+                        <option key={`model-option-${model}`} value={model}>
+                          {model}
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </label>
               </div>
             </div>
@@ -250,7 +319,9 @@ export function PropertiesPanel({
                   <span>{t("properties.ip")}</span>
                   <input
                     value={draft.ipAddress ?? ""}
-                    onChange={(event) => setDraft({ ...draft, ipAddress: event.target.value })}
+                    onChange={(event) =>
+                      updateDraft({ ...draft, ipAddress: event.target.value }, { preview: true })
+                    }
                   />
                   {renderFieldIssue(ipIssues)}
                 </label>
@@ -258,7 +329,9 @@ export function PropertiesPanel({
                   <span>{t("properties.mac")}</span>
                   <input
                     value={draft.macAddress ?? ""}
-                    onChange={(event) => setDraft({ ...draft, macAddress: event.target.value })}
+                    onChange={(event) =>
+                      updateDraft({ ...draft, macAddress: event.target.value }, { preview: true })
+                    }
                   />
                   {renderFieldIssue(macIssues)}
                 </label>
@@ -271,10 +344,13 @@ export function PropertiesPanel({
                     className="field-control field-control--select"
                     value={draft.status}
                     onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        status: event.target.value as DiagramNodeData["status"],
-                      })
+                      updateDraft(
+                        {
+                          ...draft,
+                          status: event.target.value as DiagramNodeData["status"],
+                        },
+                        { preview: true },
+                      )
                     }
                   >
                     <option value="active">{t("common.active")}</option>
@@ -287,7 +363,9 @@ export function PropertiesPanel({
                   <span>{t("properties.groupTag")}</span>
                   <input
                     value={draft.groupTag ?? ""}
-                    onChange={(event) => setDraft({ ...draft, groupTag: event.target.value })}
+                    onChange={(event) =>
+                      updateDraft({ ...draft, groupTag: event.target.value }, { preview: true })
+                    }
                   />
                 </label>
               </div>
@@ -296,10 +374,47 @@ export function PropertiesPanel({
                 <span>{t("properties.subnet")}</span>
                 <input
                   value={draft.subnet ?? ""}
-                  onChange={(event) => setDraft({ ...draft, subnet: event.target.value })}
+                  onChange={(event) =>
+                    updateDraft({ ...draft, subnet: event.target.value }, { preview: true })
+                  }
                 />
                 {renderFieldIssue(subnetIssues)}
               </label>
+
+              {!isGroup && (
+                <div className="field-row">
+                  <label className="field">
+                    <span>{t("properties.inputPorts")}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={64}
+                      value={draft.inputPorts ?? 1}
+                      onChange={(event) =>
+                        updateDraft(
+                          { ...draft, inputPorts: Math.max(0, Number(event.target.value) || 0) },
+                          { preview: true },
+                        )
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    <span>{t("properties.outputPorts")}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={64}
+                      value={draft.outputPorts ?? 1}
+                      onChange={(event) =>
+                        updateDraft(
+                          { ...draft, outputPorts: Math.max(0, Number(event.target.value) || 0) },
+                          { preview: true },
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              )}
             </div>
           </details>
 
@@ -311,14 +426,18 @@ export function PropertiesPanel({
                   <span>{t("properties.systemFirmware")}</span>
                   <input
                     value={draft.operatingSystem ?? ""}
-                    onChange={(event) => setDraft({ ...draft, operatingSystem: event.target.value })}
+                    onChange={(event) =>
+                      updateDraft({ ...draft, operatingSystem: event.target.value }, { preview: true })
+                    }
                   />
                 </label>
                 <label className="field">
                   <span>{t("properties.version")}</span>
                   <input
                     value={draft.firmwareVersion ?? ""}
-                    onChange={(event) => setDraft({ ...draft, firmwareVersion: event.target.value })}
+                    onChange={(event) =>
+                      updateDraft({ ...draft, firmwareVersion: event.target.value }, { preview: true })
+                    }
                   />
                 </label>
               </div>
@@ -329,13 +448,16 @@ export function PropertiesPanel({
                   <input
                     value={draft.credentials?.username ?? ""}
                     onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        credentials: {
-                          ...draft.credentials,
-                          username: event.target.value,
+                      updateDraft(
+                        {
+                          ...draft,
+                          credentials: {
+                            ...draft.credentials,
+                            username: event.target.value,
+                          },
                         },
-                      })
+                        { preview: true },
+                      )
                     }
                   />
                 </label>
@@ -345,13 +467,16 @@ export function PropertiesPanel({
                     type="password"
                     value={draft.credentials?.password ?? ""}
                     onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        credentials: {
-                          ...draft.credentials,
-                          password: event.target.value,
+                      updateDraft(
+                        {
+                          ...draft,
+                          credentials: {
+                            ...draft.credentials,
+                            password: event.target.value,
+                          },
                         },
-                      })
+                        { preview: true },
+                      )
                     }
                   />
                 </label>
@@ -397,7 +522,7 @@ export function PropertiesPanel({
                   }}
                 >
                   {deviceCatalog.map((item) => (
-                    <option key={`preset:${item.icon}`} value={`preset:${item.icon}`}>
+                    <option key={`preset:${item.key}`} value={`preset:${item.icon}`}>
                       {t("properties.defaultIcon", { name: item.label })}
                     </option>
                   ))}
@@ -453,7 +578,9 @@ export function PropertiesPanel({
                 <textarea
                   rows={4}
                   value={draft.notes ?? ""}
-                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                  onChange={(event) =>
+                    updateDraft({ ...draft, notes: event.target.value }, { preview: true })
+                  }
                 />
               </label>
             </div>

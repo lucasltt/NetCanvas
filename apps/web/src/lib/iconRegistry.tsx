@@ -5,6 +5,7 @@ import {
   Cable,
   Cpu,
   Group,
+  Gamepad2,
   Laptop,
   Monitor,
   Package,
@@ -15,6 +16,7 @@ import {
   Shield,
   TabletSmartphone,
   ToggleRight,
+  Tv,
   Wifi,
 } from "lucide-react";
 
@@ -26,6 +28,8 @@ export const iconRegistry: Record<string, LucideIcon> = {
   notebook: Laptop,
   server: Server,
   vm: TabletSmartphone,
+  television: Tv,
+  console: Gamepad2,
   raspberrypi: Cpu,
   printer3d: Package,
   iotswitch: ToggleRight,

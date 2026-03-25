@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { findCatalogEntry } from "./deviceCatalog";
+import { findCatalogEntry, type DeviceCatalogEntry } from "./deviceCatalog";
 import { getEffectiveStatus } from "./diagramAnalytics";
 import type { DiagramNode } from "../types";
 
@@ -21,6 +21,7 @@ interface InventoryExportOptions {
   title: string;
   formatDateTime(value?: string): string;
   t(key: string, params?: Record<string, string | number>): string;
+  catalogEntries?: DeviceCatalogEntry[];
 }
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -55,7 +56,7 @@ function buildInventoryRows(nodes: DiagramNode[], options: InventoryExportOption
     .filter((node) => node.type !== "groupNode")
     .map<InventoryRow>((node) => ({
       name: node.data.label,
-      type: findCatalogEntry(node.data.deviceType).label,
+      type: findCatalogEntry(node.data.deviceType, options.catalogEntries).label,
       brand: node.data.brand ?? "",
       model: node.data.model ?? "",
       ip: node.data.ipAddress ?? "",

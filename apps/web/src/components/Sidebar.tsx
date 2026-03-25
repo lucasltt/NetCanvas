@@ -1,13 +1,15 @@
 import clsx from "clsx";
-import { Boxes, FolderOpen, Link2, RotateCcw, Search, Trash2, Wifi } from "lucide-react";
+import { Boxes, FolderOpen, Link2, RotateCcw, Search, SlidersHorizontal, Trash2, Wifi } from "lucide-react";
 import { useId, useMemo } from "react";
+import { CatalogManagerPanel } from "./CatalogManagerPanel";
 import { InsightsPanel } from "./InsightsPanel";
 import { useI18n } from "../i18n/provider";
-import { deviceCatalog, findCatalogEntry } from "../lib/deviceCatalog";
+import { deviceCatalog as baseDeviceCatalog, findCatalogEntry, type DeviceCatalogEntry } from "../lib/deviceCatalog";
 import { iconRegistry } from "../lib/iconRegistry";
 import { validateScannerCidr } from "../lib/networkValidation";
 import type {
   CustomIconAsset,
+  DeviceProfile,
   DiagramNode,
   DiagramSummary,
   LocalVersionSnapshot,
@@ -22,6 +24,7 @@ import type {
 
 interface SidebarProps {
   activeTab: SidebarTab;
+  deviceCatalog: DeviceCatalogEntry[];
   customIcons: CustomIconAsset[];
   projects: SavedProject[];
   currentProjectId?: string;
@@ -37,6 +40,7 @@ interface SidebarProps {
   workspaceLabel: string;
   localVersions: LocalVersionSnapshot[];
   lastAutoSavedAt?: string;
+  knownMacAddresses: string[];
   onTabChange(next: SidebarTab): void;
   onScanOptionsChange(next: ScanOptions): void;
   onScan(): void;
@@ -51,6 +55,8 @@ interface SidebarProps {
   onExportInventory(kind: "csv" | "pdf"): void;
   onMonitorSettingsChange(next: MonitorSettings): void;
   onRestoreLocalVersion(versionId: string): void;
+  onUpsertDeviceProfile(profile: DeviceProfile): void;
+  onDeleteDeviceProfile(key: string): void;
 }
 
 function startDrag(payload: unknown) {
@@ -62,6 +68,7 @@ function startDrag(payload: unknown) {
 
 export function Sidebar({
   activeTab,
+  deviceCatalog,
   customIcons,
   projects,
   currentProjectId,
@@ -77,6 +84,7 @@ export function Sidebar({
   workspaceLabel,
   localVersions,
   lastAutoSavedAt,
+  knownMacAddresses,
   onTabChange,
   onScanOptionsChange,
   onScan,
@@ -91,6 +99,8 @@ export function Sidebar({
   onExportInventory,
   onMonitorSettingsChange,
   onRestoreLocalVersion,
+  onUpsertDeviceProfile,
+  onDeleteDeviceProfile,
 }: SidebarProps) {
   const { t, formatDateTime } = useI18n();
   const uploadInputId = useId();
@@ -99,10 +109,11 @@ export function Sidebar({
   const scanCidrIssues = useMemo(() => validateScannerCidr(scanOptions.cidr), [scanOptions.cidr]);
   const scanHasBlockingIssue = scanCidrIssues.some((issue) => issue.tone === "error");
   const scanCidrIssue = scanCidrIssues[0];
+  const knownMacSet = useMemo(() => new Set(knownMacAddresses), [knownMacAddresses]);
 
   return (
     <aside className="sidebar">
-      <div className="sidebar__tabs sidebar__tabs--four">
+      <div className="sidebar__tabs sidebar__tabs--five">
         <button
           type="button"
           className={clsx({ "is-active": activeTab === "library" })}
@@ -134,6 +145,14 @@ export function Sidebar({
         >
           <FolderOpen size={16} strokeWidth={2.1} />
           <span>{t("sidebar.tabs.projects")}</span>
+        </button>
+        <button
+          type="button"
+          className={clsx({ "is-active": activeTab === "catalog" })}
+          onClick={() => onTabChange("catalog")}
+        >
+          <SlidersHorizontal size={16} strokeWidth={2.1} />
+          <span>{t("sidebar.tabs.catalog")}</span>
         </button>
       </div>
 
@@ -377,8 +396,14 @@ export function Sidebar({
               <p className="empty-state">{t("sidebar.scanner.noResults")}</p>
             )}
             {scanDevices.map((device) => {
-              const entry = findCatalogEntry(device.typeHint ?? "computer");
+              const entry = findCatalogEntry(device.typeHint ?? "computer", deviceCatalog);
               const ScanIcon = iconRegistry[entry.icon] ?? iconRegistry[entry.key];
+              const normalizedMac = device.macAddress?.replace(/-/g, ":").toUpperCase();
+              const isInProject = normalizedMac ? knownMacSet.has(normalizedMac) : false;
+              const membershipTone = isInProject ? "is-added" : "is-new";
+              const membershipText = isInProject
+                ? t("sidebar.scanner.alreadyInProject")
+                : t("sidebar.scanner.notInProject");
 
               return (
                 <div
@@ -398,6 +423,15 @@ export function Sidebar({
                         device.hostname !== device.ipAddress && <span>{device.hostname}</span>}
                       <span>{device.ipAddress}</span>
                     </div>
+                    {normalizedMac && (
+                      <span
+                        className={`scan-card__membership ${membershipTone}`}
+                        title={membershipText}
+                        aria-label={membershipText}
+                      >
+                        {isInProject ? "OK" : "+"}
+                      </span>
+                    )}
                   </div>
 
                   <span className="scan-card__type">
@@ -436,6 +470,7 @@ export function Sidebar({
 
       {activeTab === "insights" && (
         <InsightsPanel
+          deviceCatalog={deviceCatalog}
           filters={searchFilters}
           summary={summary}
           results={filteredNodes}
@@ -563,6 +598,15 @@ export function Sidebar({
             </div>
           </div>
         </section>
+      )}
+
+      {activeTab === "catalog" && (
+        <CatalogManagerPanel
+          profiles={deviceCatalog}
+          baseProfiles={baseDeviceCatalog}
+          onUpsertProfile={onUpsertDeviceProfile}
+          onDeleteProfile={onDeleteDeviceProfile}
+        />
       )}
     </aside>
   );

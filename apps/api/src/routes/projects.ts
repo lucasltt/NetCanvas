@@ -32,6 +32,21 @@ const edgeDataSchema = z.object({
   animated: z.boolean().optional(),
 });
 
+const deviceProfileSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string().min(1),
+  icon: z.string().min(1),
+  fillColor: z.string().min(1),
+  accentColor: z.string().min(1),
+  brandSuggestions: z.array(z.string()),
+  modelSuggestions: z.array(z.string()),
+  brandModels: z.record(z.string(), z.array(z.string())).optional(),
+  inputPorts: z.number().int().min(0).max(64).optional(),
+  outputPorts: z.number().int().min(0).max(64).optional(),
+  nodeType: z.enum(["deviceNode", "groupNode"]).optional(),
+});
+
 const documentSchema: z.ZodType<DiagramDocument> = z.object({
   metadata: z.object({
     name: z.string().min(1),
@@ -55,6 +70,7 @@ const documentSchema: z.ZodType<DiagramDocument> = z.object({
       mimeType: z.string().min(1),
     }),
   ),
+  customDeviceProfiles: z.array(deviceProfileSchema).default([]),
   nodes: z.array(
     z.object({
       id: z.string().min(1),
@@ -88,6 +104,8 @@ const documentSchema: z.ZodType<DiagramDocument> = z.object({
         accentColor: z.string().min(1),
         icon: iconSchema,
         showLabel: z.boolean(),
+        inputPorts: z.number().int().min(0).max(64).optional(),
+        outputPorts: z.number().int().min(0).max(64).optional(),
         groupTag: z.string().optional(),
         subnet: z.string().optional(),
         runtime: z

@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import { useI18n } from "../i18n/provider";
-import { findCatalogEntry } from "../lib/deviceCatalog";
+import { findCatalogEntry, type DeviceCatalogEntry } from "../lib/deviceCatalog";
 import type { DiagramEdge, DiagramNode } from "../types";
 
 interface ReadonlyInspectorPanelProps {
   selectedNode?: DiagramNode;
   selectedEdge?: DiagramEdge;
   allNodes: DiagramNode[];
+  deviceCatalog: DeviceCatalogEntry[];
 }
 
 function statusLabel(
@@ -41,6 +42,7 @@ export function ReadonlyInspectorPanel({
   selectedNode,
   selectedEdge,
   allNodes,
+  deviceCatalog,
 }: ReadonlyInspectorPanelProps) {
   const { t, formatDateTime } = useI18n();
 
@@ -178,7 +180,7 @@ export function ReadonlyInspectorPanel({
         <div className="properties__sections">
           <div className="summary-card">
             <strong>{selectedNode.data.label}</strong>
-            <p>{findCatalogEntry(selectedNode.data.deviceType).label}</p>
+            <p>{findCatalogEntry(selectedNode.data.deviceType, deviceCatalog).label}</p>
           </div>
 
           <details className="property-section" open>
@@ -187,7 +189,7 @@ export function ReadonlyInspectorPanel({
               <div className="field-row">
                 <label className="field field--readonly">
                   <span>{t("properties.type")}</span>
-                  <div className="field__value">{findCatalogEntry(selectedNode.data.deviceType).label}</div>
+                  <div className="field__value">{findCatalogEntry(selectedNode.data.deviceType, deviceCatalog).label}</div>
                 </label>
                 <label className="field field--readonly">
                   <span>{t("properties.location")}</span>

@@ -1,11 +1,11 @@
 import { FileSpreadsheet, FileText, LocateFixed } from "lucide-react";
 import { useI18n } from "../i18n/provider";
-import { deviceCatalog, locationSuggestions } from "../lib/deviceCatalog";
+import { findCatalogEntry, locationSuggestions, type DeviceCatalogEntry } from "../lib/deviceCatalog";
 import { hasActiveFilters } from "../lib/diagramAnalytics";
-import { findCatalogEntry } from "../lib/deviceCatalog";
 import type { DiagramNode, DiagramSummary, SearchFilters } from "../types";
 
 interface InsightsPanelProps {
+  deviceCatalog: DeviceCatalogEntry[];
   filters: SearchFilters;
   summary: DiagramSummary;
   results: DiagramNode[];
@@ -36,6 +36,7 @@ function getNodeStatus(node: DiagramNode, t: (key: string) => string) {
 }
 
 export function InsightsPanel({
+  deviceCatalog,
   filters,
   summary,
   results,
@@ -217,7 +218,7 @@ export function InsightsPanel({
             <div key={node.id} className="project-card result-card">
               <div>
                 <strong>{node.data.label}</strong>
-                <span>{findCatalogEntry(node.data.deviceType).label}</span>
+                <span>{findCatalogEntry(node.data.deviceType, deviceCatalog).label}</span>
                 <small>
                   {node.data.ipAddress || t("common.noIp")} - {node.data.location || t("common.noLocation")} -{" "}
                   {getNodeStatus(node, t)}

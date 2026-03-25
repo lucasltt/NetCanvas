@@ -22,6 +22,21 @@ export interface DeviceRuntimeStatus {
   openPorts?: number[];
 }
 
+export interface DeviceProfile {
+  key: string;
+  label: string;
+  description: string;
+  icon: string;
+  fillColor: string;
+  accentColor: string;
+  brandSuggestions: string[];
+  modelSuggestions: string[];
+  brandModels?: Record<string, string[]>;
+  inputPorts?: number;
+  outputPorts?: number;
+  nodeType?: "deviceNode" | "groupNode";
+}
+
 export interface DiagramNodeData {
   label: string;
   deviceType: string;
@@ -39,6 +54,8 @@ export interface DiagramNodeData {
   accentColor: string;
   icon: IconReference;
   showLabel: boolean;
+  inputPorts?: number;
+  outputPorts?: number;
   groupTag?: string;
   subnet?: string;
   runtime?: DeviceRuntimeStatus;
@@ -113,6 +130,7 @@ export interface DiagramDocument {
   edges: DiagramEdge[];
   viewport: ViewportState;
   customIcons: CustomIconAsset[];
+  customDeviceProfiles: DeviceProfile[];
 }
 
 export interface ProjectRecord {

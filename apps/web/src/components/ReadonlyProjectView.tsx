@@ -168,11 +168,12 @@ export function ReadonlyProjectView({ projectId }: ReadonlyProjectViewProps) {
               />
             </div>
 
-            <ReadonlyInspectorPanel
-              selectedNode={selectedNode}
-              selectedEdge={selectedEdge}
-              allNodes={document.nodes}
-            />
+              <ReadonlyInspectorPanel
+                selectedNode={selectedNode}
+                selectedEdge={selectedEdge}
+                allNodes={document.nodes}
+                deviceCatalog={document.customDeviceProfiles}
+              />
           </div>
         )}
       </section>

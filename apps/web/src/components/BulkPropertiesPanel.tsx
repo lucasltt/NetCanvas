@@ -1,7 +1,7 @@
 import { Check, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../i18n/provider";
-import { deviceCatalog, locationSuggestions } from "../lib/deviceCatalog";
+import { locationSuggestions, type DeviceCatalogEntry } from "../lib/deviceCatalog";
 import type { DeviceStatus, DiagramNode } from "../types";
 
 export interface BulkNodeUpdateDraft {
@@ -19,6 +19,7 @@ export interface BulkNodeUpdateDraft {
 }
 
 interface BulkPropertiesPanelProps {
+  deviceCatalog: DeviceCatalogEntry[];
   selectedNodes: DiagramNode[];
   onApply(nodeIds: string[], draft: BulkNodeUpdateDraft): void;
   onDelete(nodeIds: string[]): void;
@@ -39,6 +40,7 @@ const defaultDraft: BulkNodeUpdateDraft = {
 };
 
 export function BulkPropertiesPanel({
+  deviceCatalog,
   selectedNodes,
   onApply,
   onDelete,
@@ -72,7 +74,7 @@ export function BulkPropertiesPanel({
       deviceCatalog.filter((entry) =>
         hasGroups && !hasDevices ? entry.nodeType === "groupNode" : entry.nodeType !== "groupNode",
       ),
-    [hasDevices, hasGroups],
+    [deviceCatalog, hasDevices, hasGroups],
   );
 
   return (
