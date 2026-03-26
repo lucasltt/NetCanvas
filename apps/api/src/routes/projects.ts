@@ -108,6 +108,8 @@ const documentSchema: z.ZodType<DiagramDocument> = z.object({
         outputPorts: z.number().int().min(0).max(64).optional(),
         groupTag: z.string().optional(),
         subnet: z.string().optional(),
+        connectsViaWifi: z.boolean().optional(),
+        actsAsAccessPoint: z.boolean().optional(),
         runtime: z
           .object({
             source: z.string().optional(),

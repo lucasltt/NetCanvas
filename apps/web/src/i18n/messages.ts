@@ -228,6 +228,8 @@ const ptBRMessages: MessageTree = {
     status: "Status",
     groupTag: "Grupo / Tag",
     subnet: "Subnet / VLAN",
+    connectsViaWifi: "Conecta por Wi-Fi",
+    actsAsAccessPoint: "Funciona como hotspot / AP",
     inputPorts: "Entradas",
     outputPorts: "Saídas",
     validationTitle: "Revisão de rede",
@@ -297,6 +299,7 @@ const ptBRMessages: MessageTree = {
     legendStatuses: "Status",
     legendLinks: "Links",
     wifiLinked: "Ligação por Wi-Fi",
+    wifiAccessPoint: "Hotspot / AP Wi-Fi",
   },
   viewer: {
     mode: "Modo visualização",

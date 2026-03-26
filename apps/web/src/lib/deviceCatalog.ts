@@ -458,6 +458,34 @@ export function inferDeviceType(scanDevice: ScanDevice, customProfiles: DevicePr
   return findCatalogEntry("computer", customProfiles).key;
 }
 
+const likelyWirelessClientTypes = new Set([
+  "notebook",
+  "television",
+  "console",
+  "iotswitch",
+  "iotsocket",
+  "wifi",
+]);
+
+function inferWirelessProfile(scanDevice: ScanDevice, inferredType: string) {
+  const hostname = (scanDevice.hostname ?? "").toLowerCase();
+  const services = (scanDevice.serviceHints ?? []).map((value) => value.toLowerCase());
+  const hasApKeyword = /\b(ap|hotspot|mesh|ssid|access-point|wireless-router)\b/.test(hostname);
+  const hasWirelessKeyword = /\b(wifi|wi-fi|wlan|iphone|android|tablet|mobile)\b/.test(hostname);
+  const looksLikeApService =
+    services.some((value) => value.includes("unifi")) ||
+    services.some((value) => value.includes("hostap")) ||
+    services.some((value) => value.includes("_workstation._tcp") && value.includes("router"));
+
+  const actsAsAccessPoint = inferredType === "wifi" || hasApKeyword || looksLikeApService;
+  const connectsViaWifi = !actsAsAccessPoint && (likelyWirelessClientTypes.has(inferredType) || hasWirelessKeyword);
+
+  return {
+    connectsViaWifi,
+    actsAsAccessPoint,
+  };
+}
+
 export function createBlankDocument(): DiagramDocument {
   return {
     metadata: {
@@ -479,6 +507,7 @@ export function createBlankDocument(): DiagramDocument {
 function baseNodeData(entry: DeviceCatalogEntry): DiagramNodeData {
   const isGroup = entry.nodeType === "groupNode";
   const defaults = getDefaultBrandAndModel(entry);
+  const isWifiType = entry.key === "wifi";
   return {
     label: entry.label,
     deviceType: entry.key,
@@ -492,6 +521,8 @@ function baseNodeData(entry: DeviceCatalogEntry): DiagramNodeData {
     showLabel: true,
     inputPorts: isGroup ? 0 : clampPortCount(entry.inputPorts, DEFAULT_INPUT_PORTS),
     outputPorts: isGroup ? 0 : clampPortCount(entry.outputPorts, DEFAULT_OUTPUT_PORTS),
+    connectsViaWifi: false,
+    actsAsAccessPoint: isGroup ? false : isWifiType,
   };
 }
 
@@ -563,6 +594,8 @@ function normalizeNode(node: DiagramNode, customProfiles: DeviceProfile[]): Diag
       ...node.data,
       inputPorts: isGroup ? 0 : clampPortCount(node.data.inputPorts, clampPortCount(entry.inputPorts, DEFAULT_INPUT_PORTS)),
       outputPorts: isGroup ? 0 : clampPortCount(node.data.outputPorts, clampPortCount(entry.outputPorts, DEFAULT_OUTPUT_PORTS)),
+      connectsViaWifi: isGroup ? false : Boolean(node.data.connectsViaWifi),
+      actsAsAccessPoint: isGroup ? false : Boolean(node.data.actsAsAccessPoint ?? entry.key === "wifi"),
     },
     style:
       nodeType === "groupNode"
@@ -603,10 +636,12 @@ export function buildNodeFromScan(
   position: { x: number; y: number },
   customProfiles: DeviceProfile[] = [],
 ): DiagramNode {
-  const entry = findCatalogEntry(inferDeviceType(scanDevice, customProfiles), customProfiles);
+  const inferredType = inferDeviceType(scanDevice, customProfiles);
+  const entry = findCatalogEntry(inferredType, customProfiles);
   const defaults = getDefaultBrandAndModel(entry);
   const suggestedBrand = scanDevice.vendorHint || defaults.brand;
   const suggestedModels = getModelsForBrand(entry, suggestedBrand);
+  const wirelessProfile = inferWirelessProfile(scanDevice, entry.key);
   const notes = [
     scanDevice.profileSummary,
     `Descoberto via ${scanDevice.discoverySources.join(", ")}`,
@@ -626,6 +661,8 @@ export function buildNodeFromScan(
       ipAddress: scanDevice.ipAddress,
       macAddress: scanDevice.macAddress,
       status: scanDevice.reachable ? "active" : "warning",
+      connectsViaWifi: wirelessProfile.connectsViaWifi,
+      actsAsAccessPoint: wirelessProfile.actsAsAccessPoint,
       notes,
       runtime: {
         source: scanDevice.discoverySources.join(", "),

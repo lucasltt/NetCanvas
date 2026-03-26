@@ -1,4 +1,4 @@
-import { memo, useMemo, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, type CSSProperties } from "react";
 import { Wifi } from "lucide-react";
 import {
   Background,
@@ -10,6 +10,7 @@ import {
   Panel,
   Position,
   ReactFlow,
+  useUpdateNodeInternals,
 } from "@xyflow/react";
 import type {
   Connection,
@@ -59,8 +60,9 @@ function buildHandleOffsets(count: number) {
   return Array.from({ length: count }, (_, index) => padding + step * index);
 }
 
-const DeviceNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
+const DeviceNodeCard = memo(({ id, data, selected }: NodeProps<DiagramNode>) => {
   const { t } = useI18n();
+  const updateNodeInternals = useUpdateNodeInternals();
   const runtimeState = data.runtime?.reachable;
   const status = runtimeState === undefined ? data.status : runtimeState ? "active" : "warning";
   const statusLabel =
@@ -69,8 +71,29 @@ const DeviceNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
       : status === "inactive"
         ? t("common.inactive")
         : status === "warning"
-          ? t("common.warning")
+        ? t("common.warning")
           : t("common.unknown");
+  const showsWirelessClient = Boolean(data.connectsViaWifi || data.wifiLinked);
+  const showsWirelessAp = Boolean(data.actsAsAccessPoint);
+  const wirelessIndicator = showsWirelessAp ? "ap" : showsWirelessClient ? "client" : undefined;
+
+  useEffect(() => {
+    const timer = window.requestAnimationFrame(() => {
+      updateNodeInternals(id);
+    });
+
+    return () => window.cancelAnimationFrame(timer);
+  }, [
+    data.actsAsAccessPoint,
+    data.connectsViaWifi,
+    data.inputPorts,
+    data.label,
+    data.outputPorts,
+    data.showLabel,
+    data.wifiLinked,
+    id,
+    updateNodeInternals,
+  ]);
 
   return (
     <div
@@ -114,11 +137,11 @@ const DeviceNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
         >
           <span className="node-card__status-dot" />
         </div>
-        {data.wifiLinked && (
+        {wirelessIndicator && (
           <div
-            className="node-card__wireless"
-            title={t("canvas.wifiLinked")}
-            aria-label={t("canvas.wifiLinked")}
+            className={`node-card__wireless ${wirelessIndicator === "ap" ? "is-ap" : ""}`}
+            title={wirelessIndicator === "ap" ? t("canvas.wifiAccessPoint") : t("canvas.wifiLinked")}
+            aria-label={wirelessIndicator === "ap" ? t("canvas.wifiAccessPoint") : t("canvas.wifiLinked")}
           >
             <Wifi size={12} strokeWidth={2.1} />
           </div>
@@ -219,7 +242,7 @@ export function DiagramCanvas({
       ...node,
       data: {
         ...node.data,
-        wifiLinked: wifiLinkedNodeIds.has(node.id),
+        wifiLinked: wifiLinkedNodeIds.has(node.id) || Boolean(node.data.connectsViaWifi),
         deviceTypeLabel: findCatalogEntry(node.data.deviceType, document.customDeviceProfiles).label,
       },
     }));

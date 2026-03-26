@@ -38,6 +38,10 @@ function renderValue(value?: string | number | null) {
   return String(value);
 }
 
+function renderToggle(value: boolean | undefined, translate: (key: string) => string) {
+  return value ? translate("common.active") : translate("common.inactive");
+}
+
 export function ReadonlyInspectorPanel({
   selectedNode,
   selectedEdge,
@@ -239,6 +243,23 @@ export function ReadonlyInspectorPanel({
                 <span>{t("properties.subnet")}</span>
                 <div className="field__value">{renderValue(selectedNode.data.subnet)}</div>
               </label>
+
+              {!isGroup && (
+                <div className="field-row">
+                  <label className="field field--readonly">
+                    <span>{t("properties.connectsViaWifi")}</span>
+                    <div className="field__value">
+                      {renderToggle(selectedNode.data.connectsViaWifi, t)}
+                    </div>
+                  </label>
+                  <label className="field field--readonly">
+                    <span>{t("properties.actsAsAccessPoint")}</span>
+                    <div className="field__value">
+                      {renderToggle(selectedNode.data.actsAsAccessPoint, t)}
+                    </div>
+                  </label>
+                </div>
+              )}
             </div>
           </details>
 

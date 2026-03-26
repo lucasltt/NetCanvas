@@ -270,6 +270,37 @@ function isEditableTarget(target: EventTarget | null) {
   );
 }
 
+function applyNodeChangesSafely(
+  changes: NodeChange<DiagramNode>[],
+  currentNodes: DiagramNode[],
+) {
+  const nodeById = new Map(currentNodes.map((node) => [node.id, node] as const));
+  const nextChanges = changes.map((change) => {
+    if (change.type !== "replace") {
+      return change;
+    }
+
+    const currentNode = nodeById.get(change.id);
+    if (!currentNode) {
+      return change;
+    }
+
+    return {
+      ...change,
+      item: {
+        ...currentNode,
+        ...change.item,
+        data: {
+          ...currentNode.data,
+          ...(change.item.data ?? {}),
+        },
+      },
+    };
+  });
+
+  return applyNodeChanges(nextChanges, currentNodes);
+}
+
 function mergeScanResultsIntoDocument(
   current: DiagramDocument,
   devices: ScanDevice[],
@@ -685,7 +716,7 @@ function AppShell() {
       mutate(
         (current) => ({
           ...current,
-          nodes: applyNodeChanges(changes, current.nodes),
+          nodes: applyNodeChangesSafely(changes, current.nodes),
         }),
         hasRemoval,
       );
@@ -932,6 +963,8 @@ function AppShell() {
                 icon: { kind: "preset" as const, value: entry.icon },
                 inputPorts: entry.nodeType === "groupNode" ? 0 : entry.inputPorts ?? data.inputPorts ?? 1,
                 outputPorts: entry.nodeType === "groupNode" ? 0 : entry.outputPorts ?? data.outputPorts ?? 1,
+                connectsViaWifi: entry.key === "wifi" ? false : data.connectsViaWifi ?? false,
+                actsAsAccessPoint: entry.key === "wifi" ? true : data.actsAsAccessPoint ?? false,
               };
             }
 

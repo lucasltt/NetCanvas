@@ -64,6 +64,8 @@ export interface DiagramNodeData extends Record<string, unknown> {
   groupTag?: string;
   subnet?: string;
   runtime?: RuntimeStatus;
+  connectsViaWifi?: boolean;
+  actsAsAccessPoint?: boolean;
   wifiLinked?: boolean;
 }
 

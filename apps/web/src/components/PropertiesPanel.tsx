@@ -66,6 +66,24 @@ export function PropertiesPanel({
     () => (selectedTypeProfile ? getModelsForBrand(selectedTypeProfile, draft.brand) : []),
     [draft.brand, selectedTypeProfile],
   );
+  const brandOptions = useMemo(() => {
+    const current = (draft.brand ?? "").trim();
+    if (!current) {
+      return brandSuggestions;
+    }
+
+    const hasCurrent = brandSuggestions.some((brand) => brand.toLowerCase() === current.toLowerCase());
+    return hasCurrent ? brandSuggestions : [current, ...brandSuggestions];
+  }, [brandSuggestions, draft.brand]);
+  const modelOptions = useMemo(() => {
+    const current = (draft.model ?? "").trim();
+    if (!current) {
+      return modelSuggestions;
+    }
+
+    const hasCurrent = modelSuggestions.some((model) => model.toLowerCase() === current.toLowerCase());
+    return hasCurrent ? modelSuggestions : [current, ...modelSuggestions];
+  }, [draft.model, modelSuggestions]);
   const listPrefix = selectedNode?.id ?? "device";
   const availableTypes = useMemo(
     () =>
@@ -133,9 +151,9 @@ export function PropertiesPanel({
     setDraft((current) => {
       const currentBrand = current.brand ?? "";
       const currentModel = current.model ?? "";
-      const nextBrand = brandSuggestions.includes(currentBrand) ? currentBrand : (brandSuggestions[0] ?? "");
+      const nextBrand = currentBrand.trim() ? currentBrand : (brandSuggestions[0] ?? "");
       const availableModels = getModelsForBrand(selectedTypeProfile, nextBrand);
-      const nextModel = availableModels.includes(currentModel) ? currentModel : (availableModels[0] ?? "");
+      const nextModel = currentModel.trim() ? currentModel : (availableModels[0] ?? "");
 
       if (nextBrand === currentBrand && nextModel === currentModel) {
         return current;
@@ -169,6 +187,8 @@ export function PropertiesPanel({
         icon: { kind: "preset", value: entry.icon },
         inputPorts: entry.nodeType === "groupNode" ? 0 : entry.inputPorts ?? draft.inputPorts ?? 1,
         outputPorts: entry.nodeType === "groupNode" ? 0 : entry.outputPorts ?? draft.outputPorts ?? 1,
+        connectsViaWifi: nextType === "wifi" ? false : draft.connectsViaWifi ?? false,
+        actsAsAccessPoint: nextType === "wifi" ? true : draft.actsAsAccessPoint ?? false,
       },
       { preview: true },
     );
@@ -261,17 +281,19 @@ export function PropertiesPanel({
                         {
                           ...draft,
                           brand: nextBrand,
-                          model: nextModels[0] ?? "",
+                          model: nextModels.some((model) => model.toLowerCase() === (draft.model ?? "").toLowerCase())
+                            ? draft.model
+                            : (nextModels[0] ?? ""),
                         },
                         { preview: true },
                       );
                     }}
-                    disabled={brandSuggestions.length === 0}
+                    disabled={brandOptions.length === 0}
                   >
-                    {brandSuggestions.length === 0 ? (
+                    {brandOptions.length === 0 ? (
                       <option value="">{t("properties.noBrandSuggestions")}</option>
                     ) : (
-                      brandSuggestions.map((brand) => (
+                      brandOptions.map((brand) => (
                         <option key={`brand-option-${brand}`} value={brand}>
                           {brand}
                         </option>
@@ -287,12 +309,12 @@ export function PropertiesPanel({
                     onChange={(event) =>
                       updateDraft({ ...draft, model: event.target.value }, { preview: true })
                     }
-                    disabled={modelSuggestions.length === 0}
+                    disabled={modelOptions.length === 0}
                   >
-                    {modelSuggestions.length === 0 ? (
+                    {modelOptions.length === 0 ? (
                       <option value="">{t("properties.noModelSuggestions")}</option>
                     ) : (
-                      modelSuggestions.map((model) => (
+                      modelOptions.map((model) => (
                         <option key={`model-option-${model}`} value={model}>
                           {model}
                         </option>
@@ -380,6 +402,31 @@ export function PropertiesPanel({
                 />
                 {renderFieldIssue(subnetIssues)}
               </label>
+
+              {!isGroup && (
+                <div className="field-row">
+                  <label className="toggle">
+                    <input
+                      type="checkbox"
+                      checked={draft.connectsViaWifi ?? false}
+                      onChange={(event) =>
+                        updateDraft({ ...draft, connectsViaWifi: event.target.checked }, { preview: true })
+                      }
+                    />
+                    <span>{t("properties.connectsViaWifi")}</span>
+                  </label>
+                  <label className="toggle">
+                    <input
+                      type="checkbox"
+                      checked={draft.actsAsAccessPoint ?? false}
+                      onChange={(event) =>
+                        updateDraft({ ...draft, actsAsAccessPoint: event.target.checked }, { preview: true })
+                      }
+                    />
+                    <span>{t("properties.actsAsAccessPoint")}</span>
+                  </label>
+                </div>
+              )}
 
               {!isGroup && (
                 <div className="field-row">

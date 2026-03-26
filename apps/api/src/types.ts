@@ -59,6 +59,8 @@ export interface DiagramNodeData {
   groupTag?: string;
   subnet?: string;
   runtime?: DeviceRuntimeStatus;
+  connectsViaWifi?: boolean;
+  actsAsAccessPoint?: boolean;
 }
 
 export interface DiagramPosition {
