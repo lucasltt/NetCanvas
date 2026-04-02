@@ -74,5 +74,5 @@ app.use((error: unknown, _request: express.Request, response: express.Response, 
 ensureSeedProject();
 
 app.listen(appConfig.port, appConfig.host, () => {
-  console.log(`NetChart API em http://${appConfig.host}:${appConfig.port}`);
+  console.log(`NetCanvas API em http://${appConfig.host}:${appConfig.port}`);
 });

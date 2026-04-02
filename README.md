@@ -1,163 +1,139 @@
-# NetChart
+# NetCanvas
 
-Aplicativo web para diagramação de redes domésticas e de pequenas empresas, com editor visual drag-and-drop, persistência em SQLite, exportação e descoberta local de dispositivos.
+**NetCanvas** is a modern web app to design, document, and explore home and small-business network infrastructure.
 
-## Stack
+It combines an intuitive drag-and-drop diagram editor, network discovery, rich device metadata, and one-container deployment so teams can move from "network chaos" to clear, shareable topology maps.
 
-- Frontend: React + TypeScript + Vite + React Flow
-- Backend: Node.js + Express + SQLite (`better-sqlite3`)
-- Scanner: ping sweep, ARP e descoberta mDNS/DNS-SD quando disponível
-- Exportação: PNG, SVG, PDF e JSON
-- Containerização: imagem única Docker multi-stage + `docker-compose`
+## Demo (Image/GIF Placeholder)
 
-## O que já vem funcional
+> Add your product screenshot or GIF here:
+> `docs/media/screen.png`
 
-- Biblioteca de dispositivos com modem, roteador, switch, desktop, notebook, servidor, VM, Wi-Fi, câmera IP, impressora, firewall e grupos/VLAN
-- Canvas interativo com zoom, pan, grid opcional, snap, minimap e auto layout
-- Conexões inteligentes entre nós
-- Painel lateral de propriedades com nome, marca, modelo, IP, MAC, sistema, versão, usuário, senha, status, subnet/VLAN, observações, cores e ícones
-- Upload de ícones personalizados em SVG/PNG
-- Salvamento e carregamento de projetos via API
-- Seed inicial de projeto de exemplo
-- Undo/redo
-- Importação e exportação de JSON
-- Exportação visual para PNG, SVG e PDF
-- Scanner de rede com arrastar-e-soltar dos dispositivos encontrados para o diagrama
-- Criptografia de credenciais sensíveis no backend antes de persistir em disco
-- Controle básico de acesso via token Bearer opcional
+![NetCanvas Demo](docs/media/screen.png)
 
-## Estrutura
+## Why This Project Is Portfolio-Ready
 
-```text
-.
-├── apps
-│   ├── api
-│   └── web
-├── docker-compose.yml
-└── package.json
-```
+- End-to-end product scope: frontend UX, backend API, persistence, security, and infrastructure packaging.
+- Real-world utility: useful for IT admins, homelab builders, MSPs, and small-office operations.
+- Strong technical depth: interactive graph editing, auto-layout strategies, discovery heuristics, and encrypted sensitive fields.
+- Deployment-ready: single Docker image flow with practical local-server usage.
 
-## Executando localmente
+## Core Features
 
-### 1. Instale dependências
+### 1) Interactive Network Diagram Editor
+
+- Drag-and-drop device placement.
+- Zoom, pan, minimap, optional grid, and snap-to-grid.
+- Smart links between devices with editable visual and network attributes.
+- Group/VLAN containers for subnet segmentation.
+- Auto-layout with selectable strategies:
+  - `Minimum Crossing`
+  - `Compact`
+- Undo/redo support for fast iteration.
+
+### 2) Rich Device Modeling
+
+- Built-in device profiles, including:
+  - modem, router, switch, desktop, notebook, server, VM
+  - Wi-Fi devices, IP cameras, printers, firewalls
+  - Raspberry Pi, 3D printers, IoT switches, IoT sockets
+  - TV and game consoles
+- Detailed properties:
+  - name, type, brand, model, location
+  - IP, MAC, status, subnet/VLAN, tags
+  - OS/firmware, version, notes
+  - credentials (securely encrypted on the backend)
+- Visual controls:
+  - icon, colors, labels, live style updates
+  - custom SVG/PNG icon upload
+
+### 3) Network Discovery / Scanner
+
+- Local network scan with:
+  - ping sweep
+  - ARP scan
+  - mDNS / DNS-SD
+  - SSDP
+  - ONVIF WS-Discovery
+- Device profiling heuristics, including ESPHome signatures.
+- Scan results can be dragged directly into the diagram.
+- MAC-aware matching to improve update accuracy.
+
+### 4) Project and Sharing Workflow
+
+- Server-side project persistence (SQLite via API).
+- Local draft/version snapshots for recovery.
+- Import/export support:
+  - JSON
+  - PNG
+  - SVG
+  - PDF
+- Read-only share links (`/view/<project-id>`) for mobile or stakeholder access.
+
+### 5) Security and Access Control
+
+- Sensitive credentials encrypted at rest (AES-256-GCM).
+- Optional Bearer token protection for API access.
+- Frontend token entry available in the Projects area.
+
+## Tech Stack
+
+- **Frontend:** React, TypeScript, Vite, React Flow
+- **Backend:** Node.js, Express, TypeScript
+- **Database:** SQLite (`better-sqlite3`)
+- **Discovery:** `ping`, `arp`, `bonjour-service`, UDP multicast probes
+- **Export:** `html-to-image`, `jsPDF`
+- **Containerization:** Docker multi-stage build, single runtime image
+
+## Architecture Snapshot
+
+- `apps/web`: diagram editor, property panels, catalog UX, scanner UI, viewer mode.
+- `apps/api`: project API, scanner services, encryption layer, SQLite persistence.
+- Single-process runtime serves both API and built frontend from one container.
+
+## Quick Start
+
+### Local Development
 
 ```bash
 npm install
-```
-
-### 2. Suba frontend e backend em modo dev
-
-```bash
 npm run dev
 ```
 
-Serviços:
+- Web UI: `http://localhost:5173`
+- API Health: `http://localhost:4000/api/health`
 
-- Frontend: [http://localhost:5173](http://localhost:5173)
-- API: [http://localhost:4000/api/health](http://localhost:4000/api/health)
-
-### 3. Variáveis opcionais
-
-Copie `.env.example` para `.env` e ajuste se necessário.
-
-- `APP_SECRET_KEY`: chave usada para criptografar credenciais
-- `APP_API_TOKEN`: se definido, a API exigirá `Authorization: Bearer <token>`
-- `APP_DATA_DIR`: pasta do SQLite
-
-## Executando com Docker
+### Production-like Run (Single Container via Compose)
 
 ```bash
 docker compose up --build
 ```
 
-Serviços:
+- App + API: `http://localhost:8056`
+- API Health: `http://localhost:8056/api/health`
 
-- Aplicação web: [http://localhost:8056](http://localhost:8056)
-- API: [http://localhost:8056/api/health](http://localhost:8056/api/health)
+## Roadmap (Planned)
 
-Observação:
+> Forecast as of **April 1, 2026**.
 
-- O `docker-compose.yml` está otimizado para Linux com `network_mode: host`, porque isso melhora bastante o scanner de rede.
-- Em Docker Desktop para Windows/macOS, o modo `host` não se comporta da mesma forma. Nesses casos, prefira rodar localmente fora do Docker para usar o scanner com mais fidelidade.
+| Timeline | Focus Area | Planned Deliverables |
+|---|---|---|
+| Q2 2026 | Collaboration | project-level comments, change notes, safer multi-user project loading |
+| Q3 2026 | Discovery Expansion | stronger SNMP integration, richer vendor/model fingerprinting, smarter camera detection |
+| Q4 2026 | Diagram Intelligence | collision-aware edge routing refinements, topology validation rules, auto-remediation suggestions |
+| Q1 2027 | Operations View | lightweight live status dashboard, alert overlays, connection health indicators |
+| Q2 2027 | Enterprise Readiness | RBAC foundation, audit trail, external auth provider integration |
 
-### Build manual da imagem única
+## Suggested Portfolio Presentation
 
-```bash
-docker build -t seuusuario/netchart:latest .
-```
+- Show a short GIF of building a diagram from scanner results.
+- Add before/after screenshots: raw network list vs organized NetCanvas map.
+- Include a one-minute walkthrough of:
+  1. scan
+  2. drag into canvas
+  3. annotate
+  4. export/share read-only view
 
-### Executando o container diretamente no Linux com scanner melhor
+## License
 
-```bash
-docker run -d \
-  --name netchart \
-  --network host \
-  -e APP_PORT=8056 \
-  -e APP_SECRET_KEY=troque-esta-chave \
-  -e APP_API_TOKEN= \
-  -v netchart-data:/app/data \
-  seuusuario/netchart:latest
-```
-
-### Executando o container diretamente com bridge
-
-Se você quiser manter o modo tradicional com mapeamento de porta:
-
-```bash
-docker run -d \
-  --name netchart \
-  -p 8056:8056 \
-  -e APP_PORT=8056 \
-  -e APP_SECRET_KEY=troque-esta-chave \
-  -e APP_API_TOKEN= \
-  -v netchart-data:/app/data \
-  seuusuario/netchart:latest
-```
-
-### Publicando no Docker Hub
-
-```bash
-docker login
-docker tag seuusuario/netchart:latest seuusuario/netchart:0.1.0
-docker push seuusuario/netchart:0.1.0
-docker push seuusuario/netchart:latest
-```
-
-## Modo de visualização
-
-- Cada projeto salvo pode gerar um link somente leitura no formato `/view/<project-id>`
-- A interface também permite copiar esse link a partir da aba `Projetos`
-- Esse modo mostra apenas o diagrama, sem edição
-
-## Observações sobre o scanner
-
-- A descoberta por `ping` e `arp` funciona melhor quando a API roda diretamente no host ou em container com `network_mode: host` no Linux.
-- A imagem Docker já inclui `ping` e `arp` para melhorar a varredura.
-- Em containers Docker com bridge, a visibilidade da rede local depende do modo de rede e do sistema operacional.
-- A camada mDNS/DNS-SD tenta descobrir serviços comuns (`http`, `https`, `workstation`, `ssh`, `ipp`, `printer`) e é tratada como complementar.
-
-## Scripts úteis
-
-```bash
-npm run dev
-npm run build
-npm run start --workspace apps/api
-```
-
-## Persistência
-
-- Banco SQLite: `apps/api/data/netchart.sqlite` no modo local
-- No Docker: volume `api-data`
-
-## Segurança
-
-- Usuário e senha dos dispositivos são criptografados no backend com AES-256-GCM
-- Exportação JSON pelo frontend sai com credenciais mascaradas
-- A proteção por token pode ser ativada sem alterar o frontend
-
-## Próximos passos naturais
-
-- SNMP para inventário e telemetria
-- Agrupamento hierárquico com parent/child real dentro dos grupos
-- Atualização em tempo real por WebSocket
-- Controle de usuários com sessão
+Use your preferred license here (MIT, Apache-2.0, etc.).

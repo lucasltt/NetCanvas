@@ -15,7 +15,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { useI18n } from "../i18n/provider";
-import type { ExportKind, ThemeMode } from "../types";
+import type { AutoLayoutMode, ExportKind, ThemeMode } from "../types";
 
 interface ToolbarProps {
   projectName: string;
@@ -28,12 +28,14 @@ interface ToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   busy?: boolean;
+  autoLayoutMode: AutoLayoutMode;
   onProjectNameChange(next: string): void;
   onSave(): void;
   onNew(): void;
   onUndo(): void;
   onRedo(): void;
   onAutoLayout(): void;
+  onAutoLayoutModeChange(mode: AutoLayoutMode): void;
   onExport(kind: ExportKind): void;
   onImport(): void;
   onToggleTheme(): void;
@@ -53,12 +55,14 @@ export function Toolbar({
   canUndo,
   canRedo,
   busy,
+  autoLayoutMode,
   onProjectNameChange,
   onSave,
   onNew,
   onUndo,
   onRedo,
   onAutoLayout,
+  onAutoLayoutModeChange,
   onExport,
   onImport,
   onToggleTheme,
@@ -71,7 +75,7 @@ export function Toolbar({
   return (
     <header className="toolbar">
       <div className="toolbar__identity">
-        <span className="eyebrow">NetChart</span>
+        <span className="eyebrow">NetCanvas</span>
         <input
           className="toolbar__title"
           value={projectName}
@@ -142,6 +146,16 @@ export function Toolbar({
           >
             <WandSparkles size={17} strokeWidth={2.1} />
           </button>
+          <select
+            className="toolbar__layout-select"
+            value={autoLayoutMode}
+            onChange={(event) => onAutoLayoutModeChange(event.target.value as AutoLayoutMode)}
+            title={t("toolbar.autoLayoutMode")}
+            aria-label={t("toolbar.autoLayoutMode")}
+          >
+            <option value="minimalCrossing">{t("toolbar.autoLayoutMinimalCrossing")}</option>
+            <option value="compact">{t("toolbar.autoLayoutCompact")}</option>
+          </select>
         </div>
 
         <div className="toolbar__group toolbar__export" aria-label={t("toolbar.exportGroup")}>

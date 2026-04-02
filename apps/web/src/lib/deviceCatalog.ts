@@ -495,6 +495,7 @@ export function createBlankDocument(): DiagramDocument {
       showGrid: true,
       snapToGrid: false,
       showLegend: true,
+      autoLayoutMode: "minimalCrossing",
     },
     nodes: [],
     edges: [],
@@ -618,6 +619,7 @@ export function normalizeDiagramDocument(input: DiagramDocument): DiagramDocumen
     metadata: {
       ...input.metadata,
       showLegend: input.metadata.showLegend ?? true,
+      autoLayoutMode: input.metadata.autoLayoutMode === "compact" ? "compact" : "minimalCrossing",
     },
     nodes: input.nodes.map((node) => normalizeNode(node, customProfiles)),
     edges: input.edges.map((edge) => ({
@@ -692,6 +694,8 @@ export function sanitizeImportedDocument(input: unknown): DiagramDocument {
       showGrid: candidate.metadata?.showGrid ?? true,
       snapToGrid: candidate.metadata?.snapToGrid ?? false,
       showLegend: candidate.metadata?.showLegend ?? true,
+      autoLayoutMode:
+        candidate.metadata?.autoLayoutMode === "compact" ? "compact" : "minimalCrossing",
       lastSavedAt: candidate.metadata?.lastSavedAt,
     },
     nodes: Array.isArray(candidate.nodes) ? candidate.nodes : [],

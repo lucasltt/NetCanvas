@@ -56,6 +56,7 @@ import {
   saveVersionSnapshot,
 } from "./lib/projectDrafts";
 import type {
+  AutoLayoutMode,
   DiagramDocument,
   DiagramEdge,
   DiagramEdgeData,
@@ -93,7 +94,7 @@ const defaultMonitorSettings: MonitorSettings = {
   syncIpByMac: true,
 };
 
-const APP_VERSION = "v0.1.0";
+const APP_VERSION = "v0.2.0";
 const BLANK_DOCUMENT_NAME = createBlankDocument().metadata.name;
 
 function getProjectViewPath(projectId: string) {
@@ -257,6 +258,15 @@ function formatSavedLabel(
   return t("common.notSavedYet");
 }
 
+function parseTimestamp(value?: string) {
+  if (!value) {
+    return undefined;
+  }
+
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
 function isEditableTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -412,6 +422,7 @@ function AppShell() {
   const importRef = useRef<HTMLInputElement>(null);
   const restoredWorkspaceRef = useRef(false);
   const loadedDraftKeysRef = useRef(new Set<string>());
+  const skipDraftRestoreForWorkspaceRef = useRef<string>();
   const scanningRef = useRef(false);
   const lastPersistedSignatureRef = useRef<string>();
   const lastVersionSignatureRef = useRef<string>();
@@ -538,7 +549,7 @@ function AppShell() {
     setFlash({ tone, text });
   }, []);
 
-  const refreshProjects = useCallback(async () => {
+  const refreshProjects = useCallback(async (options?: { silent?: boolean }) => {
     try {
       const items = await fetchProjects();
       const normalizedItems = items.map((project) => ({
@@ -548,13 +559,19 @@ function AppShell() {
       setProjects(normalizedItems);
 
       if (!currentProjectId && normalizedItems[0] && !restoredWorkspaceRef.current) {
+        skipDraftRestoreForWorkspaceRef.current = buildWorkspaceKey(
+          normalizedItems[0].id,
+          draftSessionId,
+        );
         setCurrentProjectId(normalizedItems[0].id);
         replace(structuredClone(normalizedItems[0].document), false);
       }
     } catch (error) {
-      setMessage("error", error instanceof Error ? error.message : t("app.listProjectsError"));
+      if (!options?.silent) {
+        setMessage("error", error instanceof Error ? error.message : t("app.listProjectsError"));
+      }
     }
-  }, [currentProjectId, replace, setMessage, t]);
+  }, [currentProjectId, draftSessionId, replace, setMessage, t]);
 
   useEffect(() => {
     refreshProjects();
@@ -573,6 +590,35 @@ function AppShell() {
         setMessage("warning", t("app.interfacesDetectError"));
       });
   }, [refreshProjects, setMessage, t]);
+
+  useEffect(() => {
+    if (sidebarTab !== "projects") {
+      return;
+    }
+
+    void refreshProjects({ silent: true });
+
+    const refreshSilently = () => {
+      void refreshProjects({ silent: true });
+    };
+
+    const timer = window.setInterval(refreshSilently, 12000);
+    const handleFocus = () => refreshSilently();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshSilently();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [refreshProjects, sidebarTab]);
 
   useEffect(() => {
     const availableNodeIds = new Set(
@@ -640,6 +686,12 @@ function AppShell() {
     }
 
     if (loadedDraftKeysRef.current.has(workspaceKey)) {
+      return;
+    }
+
+    if (skipDraftRestoreForWorkspaceRef.current === workspaceKey) {
+      loadedDraftKeysRef.current.add(workspaceKey);
+      skipDraftRestoreForWorkspaceRef.current = undefined;
       return;
     }
 
@@ -765,7 +817,7 @@ function AppShell() {
   const handleDrop = useCallback(
     (event: React.DragEvent<HTMLDivElement>) => {
       event.preventDefault();
-      const payload = event.dataTransfer.getData("application/netchart-node");
+      const payload = event.dataTransfer.getData("application/netcanvas-node");
       if (!payload || !flowInstanceRef.current) {
         return;
       }
@@ -841,14 +893,45 @@ function AppShell() {
   }, [pushSnapshot]);
 
   const handleAutoLayout = useCallback(() => {
+    const keepSelection = (nodeId: string, selectedIds: string[]) =>
+      selectedIds.length > 0 ? selectedIds.includes(nodeId) : selectedNodeId === nodeId;
+
     mutate(
-      (current) => ({
-        ...current,
-        nodes: autoLayout(current.nodes, current.edges),
-      }),
+      (current) => {
+        const layoutResult = autoLayout(
+          current.nodes,
+          current.edges,
+          current.metadata.autoLayoutMode ?? "minimalCrossing",
+        );
+
+        return {
+          ...current,
+          nodes: layoutResult.nodes.map((node) => ({
+            ...node,
+            selected: keepSelection(node.id, selectedNodeIds),
+          })),
+          edges: layoutResult.edges,
+        };
+      },
       true,
     );
-  }, [mutate]);
+  }, [mutate, selectedNodeId, selectedNodeIds]);
+
+  const handleAutoLayoutModeChange = useCallback(
+    (mode: AutoLayoutMode) => {
+      mutate(
+        (current) => ({
+          ...current,
+          metadata: {
+            ...current.metadata,
+            autoLayoutMode: mode,
+          },
+        }),
+        false,
+      );
+    },
+    [mutate],
+  );
 
   const handleApplyNode = useCallback(
     (nodeId: string, data: DiagramNodeData) => {
@@ -1208,15 +1291,38 @@ function AppShell() {
   const handleOpenProject = useCallback(
     (project: SavedProject) => {
       const normalizedDocument = normalizeDiagramDocument(project.document);
+      const projectWorkspaceKey = buildWorkspaceKey(project.id, draftSessionId);
+      const localDraft = loadDraftRecord(projectWorkspaceKey);
+      const serverTimestamp = parseTimestamp(project.updatedAt);
+      const localTimestamp = parseTimestamp(localDraft?.savedAt);
+      const serverIsNewerThanLocal =
+        serverTimestamp !== undefined &&
+        localTimestamp !== undefined &&
+        serverTimestamp > localTimestamp;
+
+      skipDraftRestoreForWorkspaceRef.current = projectWorkspaceKey;
       setCurrentProjectId(project.id);
       setSelectedNodeId(undefined);
       setSelectedNodeIds([]);
       setSelectedEdgeId(undefined);
       setSearchFilters(defaultSearchFilters);
       replace(structuredClone(normalizedDocument), false);
+
+      if (serverIsNewerThanLocal && localDraft?.savedAt) {
+        setMessage(
+          "warning",
+          t("app.projectLoadedServerNewer", {
+            name: project.name,
+            serverDate: formatDateTime(project.updatedAt),
+            localDate: formatDateTime(localDraft.savedAt),
+          }),
+        );
+        return;
+      }
+
       setMessage("info", t("app.projectLoaded", { name: project.name }));
     },
-    [replace, setMessage, t],
+    [draftSessionId, formatDateTime, replace, setMessage, t],
   );
 
   const handleDeleteProject = useCallback(
@@ -1296,7 +1402,7 @@ function AppShell() {
   const handleExport = useCallback(
     async (kind: "png" | "svg" | "pdf" | "json") => {
       const shell = flowWrapperRef.current?.querySelector(".react-flow__viewport") as HTMLElement | null;
-      const filenameBase = diagram.metadata.name.toLowerCase().replace(/\s+/g, "-") || "netchart";
+      const filenameBase = diagram.metadata.name.toLowerCase().replace(/\s+/g, "-") || "netcanvas";
 
       if (kind === "json") {
         exportToJson(diagram, `${filenameBase}.json`);
@@ -1540,7 +1646,7 @@ function AppShell() {
   const handleExportInventory = useCallback(
     (kind: "csv" | "pdf") => {
       const filenameBase =
-        `${diagram.metadata.name.toLowerCase().replace(/\s+/g, "-") || "netchart"}-inventario`;
+        `${diagram.metadata.name.toLowerCase().replace(/\s+/g, "-") || "netcanvas"}-inventario`;
       const options = {
         title: t("inventory.title"),
         formatDateTime,
@@ -1569,6 +1675,7 @@ function AppShell() {
         showGrid={diagram.metadata.showGrid}
         snapToGrid={diagram.metadata.snapToGrid}
         showLegend={diagram.metadata.showLegend ?? true}
+        autoLayoutMode={diagram.metadata.autoLayoutMode ?? "minimalCrossing"}
         canUndo={canUndo}
         canRedo={canRedo}
         busy={isSaving}
@@ -1578,6 +1685,7 @@ function AppShell() {
         onUndo={undo}
         onRedo={redo}
         onAutoLayout={handleAutoLayout}
+        onAutoLayoutModeChange={handleAutoLayoutModeChange}
         onExport={handleExport}
         onImport={() => importRef.current?.click()}
         onToggleTheme={handleToggleTheme}

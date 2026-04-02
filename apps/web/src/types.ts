@@ -2,6 +2,7 @@ import type { Edge, Node, Viewport } from "@xyflow/react";
 
 export type DeviceStatus = "active" | "inactive" | "warning" | "unknown";
 export type ThemeMode = "light" | "dark";
+export type AutoLayoutMode = "minimalCrossing" | "compact";
 export type SidebarTab = "library" | "scanner" | "insights" | "projects" | "catalog";
 export type ExportKind = "png" | "svg" | "pdf" | "json";
 export type LinkType = "ethernet" | "fiber" | "wifi" | "vpn" | "serial" | "power";
@@ -102,6 +103,7 @@ export interface DiagramDocument {
     showGrid: boolean;
     snapToGrid: boolean;
     showLegend: boolean;
+    autoLayoutMode: AutoLayoutMode;
     lastSavedAt?: string;
   };
   nodes: DiagramNode[];

@@ -178,7 +178,12 @@ const GroupNodeCard = memo(({ data, selected }: NodeProps<DiagramNode>) => {
         } as CSSProperties
       }
     >
-      <NodeResizer minWidth={220} minHeight={160} lineStyle={{ borderColor: data.accentColor }} />
+      <NodeResizer
+        isVisible={Boolean(selected)}
+        minWidth={220}
+        minHeight={160}
+        lineStyle={{ borderColor: data.accentColor }}
+      />
       <div className="group-card__header">
         <strong>{data.label}</strong>
         <span>{data.subnet || data.groupTag || t("canvas.segment")}</span>
@@ -240,6 +245,7 @@ export function DiagramCanvas({
 
     return document.nodes.map((node) => ({
       ...node,
+      zIndex: node.type === "groupNode" ? 0 : node.selected ? 20 : 10,
       data: {
         ...node.data,
         wifiLinked: wifiLinkedNodeIds.has(node.id) || Boolean(node.data.connectsViaWifi),
@@ -329,6 +335,7 @@ export function DiagramCanvas({
         nodesConnectable={!readOnly}
         nodesFocusable
         edgesFocusable
+        elevateNodesOnSelect={false}
         panOnDrag={readOnly ? true : undefined}
       >
         {document.metadata.showGrid && (

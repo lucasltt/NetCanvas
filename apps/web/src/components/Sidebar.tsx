@@ -61,7 +61,7 @@ interface SidebarProps {
 
 function startDrag(payload: unknown) {
   return (event: React.DragEvent<HTMLButtonElement | HTMLDivElement>) => {
-    event.dataTransfer.setData("application/netchart-node", JSON.stringify(payload));
+    event.dataTransfer.setData("application/netcanvas-node", JSON.stringify(payload));
     event.dataTransfer.effectAllowed = "copy";
   };
 }

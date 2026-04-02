@@ -1,5 +1,6 @@
 import dns from "node:dns/promises";
 import { execFile } from "node:child_process";
+import dgram from "node:dgram";
 import net from "node:net";
 import { networkInterfaces } from "node:os";
 import { promisify } from "node:util";
@@ -8,6 +9,285 @@ import { randomUUID } from "node:crypto";
 import type { NetworkInterfaceSuggestion, ScanDevice } from "../types.js";
 
 const execFileAsync = promisify(execFile);
+
+const DISCOVERY_MULTICAST_IPV4 = "239.255.255.250";
+const SSDP_PORT = 1900;
+const ONVIF_DISCOVERY_PORT = 3702;
+
+interface DiscoveryRecord {
+  hostname?: string;
+  sources: string[];
+  tags: string[];
+  serviceHints: string[];
+  vendorHints: string[];
+}
+
+function createDiscoveryRecord(): DiscoveryRecord {
+  return {
+    sources: [],
+    tags: [],
+    serviceHints: [],
+    vendorHints: [],
+  };
+}
+
+function appendUnique(target: string[], values: Array<string | undefined>) {
+  for (const value of values) {
+    const normalized = value?.trim();
+    if (!normalized || target.includes(normalized)) {
+      continue;
+    }
+    target.push(normalized);
+  }
+}
+
+function pushDiscoveryRecord(
+  map: Map<string, DiscoveryRecord>,
+  ipAddress: string,
+  patch: Partial<DiscoveryRecord> & { source?: string; tag?: string; serviceHint?: string; vendorHint?: string },
+) {
+  const record = map.get(ipAddress) ?? createDiscoveryRecord();
+
+  if (!record.hostname && patch.hostname) {
+    record.hostname = patch.hostname;
+  }
+
+  appendUnique(record.sources, [...(patch.sources ?? []), patch.source]);
+  appendUnique(record.tags, [...(patch.tags ?? []), patch.tag]);
+  appendUnique(record.serviceHints, [...(patch.serviceHints ?? []), patch.serviceHint]);
+  appendUnique(record.vendorHints, [...(patch.vendorHints ?? []), patch.vendorHint]);
+
+  map.set(ipAddress, record);
+}
+
+function parseIpv4FromText(value?: string) {
+  if (!value) {
+    return undefined;
+  }
+
+  const match = value.match(/\b(\d{1,3}\.){3}\d{1,3}\b/);
+  if (!match?.[0]) {
+    return undefined;
+  }
+
+  return match[0];
+}
+
+function parseIpFromUrl(value?: string) {
+  if (!value) {
+    return undefined;
+  }
+
+  const firstToken = value.split(/\s+/).find(Boolean);
+  if (!firstToken) {
+    return undefined;
+  }
+
+  try {
+    return parseIpv4FromText(new URL(firstToken).hostname);
+  } catch {
+    return parseIpv4FromText(firstToken);
+  }
+}
+
+function detectVendorFromText(input?: string) {
+  const text = input?.toLowerCase() ?? "";
+  if (!text) {
+    return undefined;
+  }
+
+  if (text.includes("hikvision")) return "Hikvision";
+  if (text.includes("dahua")) return "Dahua";
+  if (text.includes("reolink")) return "Reolink";
+  if (text.includes("axis")) return "Axis";
+  if (text.includes("uniview")) return "Uniview";
+  if (text.includes("hanwha")) return "Hanwha";
+  if (text.includes("vivotek")) return "Vivotek";
+  if (text.includes("ubiquiti")) return "Ubiquiti";
+  if (text.includes("tp-link")) return "TP-Link";
+  return undefined;
+}
+
+function parseSsdpHeaders(payload: string) {
+  const headers = new Map<string, string>();
+  payload.split(/\r?\n/).forEach((line) => {
+    const separator = line.indexOf(":");
+    if (separator <= 0) {
+      return;
+    }
+
+    const key = line.slice(0, separator).trim().toLowerCase();
+    const value = line.slice(separator + 1).trim();
+    if (key && value) {
+      headers.set(key, value);
+    }
+  });
+  return headers;
+}
+
+function extractXmlValue(payload: string, tagName: string) {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const expression = new RegExp(`<[^>]*:?${escaped}[^>]*>([\\s\\S]*?)<\\/[^>]*:?${escaped}>`, "i");
+  const match = payload.match(expression);
+  return match?.[1]?.trim();
+}
+
+function extractOnvifHostname(scopes?: string) {
+  if (!scopes) {
+    return undefined;
+  }
+
+  const fromNameScope = scopes.match(/onvif:\/\/www\.onvif\.org\/name\/([^\s<]+)/i)?.[1];
+  if (!fromNameScope) {
+    return undefined;
+  }
+
+  return decodeURIComponent(fromNameScope).replace(/[-_]+/g, " ").trim();
+}
+
+function buildOnvifProbeMessage() {
+  const messageId = randomUUID();
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope"`,
+    ` xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing"`,
+    ` xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery">`,
+    `<e:Header>`,
+    `<w:MessageID>uuid:${messageId}</w:MessageID>`,
+    `<w:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To>`,
+    `<w:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action>`,
+    `</e:Header>`,
+    `<e:Body><d:Probe/></e:Body>`,
+    `</e:Envelope>`,
+  ].join("");
+}
+
+async function collectSsdp(timeoutMs: number) {
+  return new Promise<Map<string, DiscoveryRecord>>((resolve) => {
+    const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
+    const discovered = new Map<string, DiscoveryRecord>();
+
+    socket.on("message", (message, remote) => {
+      const payload = message.toString("utf8");
+      const headers = parseSsdpHeaders(payload);
+      const location = headers.get("location");
+      const server = headers.get("server");
+      const st = headers.get("st");
+      const usn = headers.get("usn");
+      const ipAddress = parseIpFromUrl(location) ?? parseIpv4FromText(remote.address);
+
+      if (!ipAddress) {
+        return;
+      }
+
+      const combinedText = [location, server, st, usn].filter(Boolean).join(" ");
+      const vendorHint = detectVendorFromText(combinedText);
+      const textLower = combinedText.toLowerCase();
+      const tags: string[] = ["ssdp"];
+      if (textLower.includes("onvif")) tags.push("onvif");
+      if (textLower.includes("hikvision")) tags.push("hikvision");
+      if (textLower.includes("dahua")) tags.push("dahua");
+      if (textLower.includes("mediarenderer") || textLower.includes("googlecast")) tags.push("media");
+      if (textLower.includes("internetgatewaydevice")) tags.push("gateway");
+
+      pushDiscoveryRecord(discovered, ipAddress, {
+        source: "SSDP",
+        tags,
+        serviceHint: st || undefined,
+        vendorHint,
+      });
+    });
+
+    socket.once("error", () => {
+      socket.close();
+      resolve(discovered);
+    });
+
+    socket.bind(0, () => {
+      const searchPacket = [
+        "M-SEARCH * HTTP/1.1",
+        `HOST: ${DISCOVERY_MULTICAST_IPV4}:${SSDP_PORT}`,
+        'MAN: "ssdp:discover"',
+        "MX: 1",
+        "ST: ssdp:all",
+        "",
+        "",
+      ].join("\r\n");
+
+      socket.send(Buffer.from(searchPacket), SSDP_PORT, DISCOVERY_MULTICAST_IPV4);
+    });
+
+    setTimeout(() => {
+      socket.close();
+      resolve(discovered);
+    }, timeoutMs);
+  });
+}
+
+async function collectOnvif(timeoutMs: number) {
+  return new Promise<Map<string, DiscoveryRecord>>((resolve) => {
+    const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
+    const discovered = new Map<string, DiscoveryRecord>();
+
+    socket.on("message", (message, remote) => {
+      const payload = message.toString("utf8");
+      const payloadLower = payload.toLowerCase();
+      if (!payloadLower.includes("probematches") && !payloadLower.includes("ws-discovery")) {
+        return;
+      }
+
+      const xAddrs = extractXmlValue(payload, "XAddrs");
+      const scopes = extractXmlValue(payload, "Scopes");
+      const types = extractXmlValue(payload, "Types");
+      const hostname = extractOnvifHostname(scopes);
+      const ipAddress = parseIpFromUrl(xAddrs) ?? parseIpv4FromText(remote.address);
+
+      if (!ipAddress) {
+        return;
+      }
+
+      const combinedText = [xAddrs, scopes, types, payload.slice(0, 300)].filter(Boolean).join(" ");
+      const vendorHint = detectVendorFromText(combinedText);
+      const tags: string[] = ["onvif", "ws-discovery"];
+      const typeLower = (types ?? "").toLowerCase();
+      if (typeLower.includes("networkvideotransmitter") || typeLower.includes("tds:device")) {
+        tags.push("camera");
+      }
+      if ((scopes ?? "").toLowerCase().includes("location")) {
+        tags.push("location");
+      }
+      if ((combinedText.toLowerCase()).includes("hikvision")) {
+        tags.push("hikvision");
+      }
+      if ((combinedText.toLowerCase()).includes("dahua")) {
+        tags.push("dahua");
+      }
+
+      pushDiscoveryRecord(discovered, ipAddress, {
+        source: "ONVIF:WS-Discovery",
+        tags,
+        serviceHint: "ONVIF",
+        vendorHint,
+        hostname,
+      });
+    });
+
+    socket.once("error", () => {
+      socket.close();
+      resolve(discovered);
+    });
+
+    socket.bind(0, () => {
+      const probePacket = buildOnvifProbeMessage();
+      socket.send(Buffer.from(probePacket), ONVIF_DISCOVERY_PORT, DISCOVERY_MULTICAST_IPV4);
+    });
+
+    setTimeout(() => {
+      socket.close();
+      resolve(discovered);
+    }, timeoutMs);
+  });
+}
 
 function ipToInt(ip: string) {
   return ip.split(".").reduce((acc, octet) => (acc << 8) + Number(octet), 0) >>> 0;
@@ -72,6 +352,8 @@ const serviceByPort: Record<number, string> = {
   3074: "Console",
   3389: "RDP",
   5000: "NAS",
+  6053: "ESPHome API",
+  8000: "Hikvision SDK",
   8008: "Cast",
   8009: "Cast TLS",
   8080: "HTTP alt",
@@ -81,6 +363,7 @@ const serviceByPort: Record<number, string> = {
   8729: "API MikroTik TLS",
   8883: "MQTT TLS",
   9100: "JetDirect",
+  37777: "Dahua SDK",
   32400: "Plex",
 };
 
@@ -259,6 +542,8 @@ async function probeCommonPorts(ipAddress: string, timeoutMs: number) {
     3074,
     3389,
     5000,
+    6053,
+    8000,
     8008,
     8009,
     8080,
@@ -268,6 +553,7 @@ async function probeCommonPorts(ipAddress: string, timeoutMs: number) {
     8729,
     8883,
     9100,
+    37777,
     32400,
   ];
   const results = await Promise.all(
@@ -344,15 +630,24 @@ function inferDeviceProfile(input: {
   ipAddress: string;
   hostname?: string;
   mdnsSource?: string;
+  discoverySources?: string[];
+  discoveryTags?: string[];
+  discoveryServiceHints?: string[];
   openPorts?: number[];
   vendorHint?: string;
 }) {
   const normalized = normalizeHostname(input.hostname)?.toLowerCase() ?? "";
   const mdnsSource = input.mdnsSource?.toLowerCase() ?? "";
+  const discoverySources = (input.discoverySources ?? []).map((value) => value.toLowerCase());
+  const discoveryTags = (input.discoveryTags ?? []).map((value) => value.toLowerCase());
+  const discoveryBlob = [mdnsSource, ...discoverySources, ...discoveryTags].join(" ");
   const openPorts = input.openPorts ?? [];
   const vendorHint = input.vendorHint?.toLowerCase() ?? "";
   const isLikelyGatewayIp = /\.(1|254)$/.test(input.ipAddress);
-  const serviceHints = uniqueStrings(openPorts.map((port) => serviceByPort[port]));
+  const serviceHints = uniqueStrings([
+    ...openPorts.map((port) => serviceByPort[port]),
+    ...(input.discoveryServiceHints ?? []),
+  ]);
   const scores = new Map<string, number>([["computer", 12]]);
   const reasons = new Map<string, string[]>();
 
@@ -370,6 +665,31 @@ function inferDeviceProfile(input: {
   }
   if (normalized.includes("dahua") || normalized.includes("reolink")) {
     addScore("camera", 48, "fabricante típico de câmera");
+  }
+  if (
+    discoveryBlob.includes("onvif") ||
+    discoveryBlob.includes("ws-discovery") ||
+    discoveryBlob.includes("networkvideotransmitter")
+  ) {
+    addScore("camera", 74, "descoberta ONVIF / WS-Discovery");
+  }
+  if (discoveryBlob.includes("hikvision")) {
+    addScore("camera", 72, "assinatura Hikvision em descoberta");
+  }
+  if (discoveryBlob.includes("dahua")) {
+    addScore("camera", 66, "assinatura Dahua em descoberta");
+  }
+  if (vendorHint.includes("hikvision")) {
+    addScore("camera", 62, `fabricante ${input.vendorHint}`);
+  }
+  if (vendorHint.includes("dahua")) {
+    addScore("camera", 60, `fabricante ${input.vendorHint}`);
+  }
+  if (openPorts.includes(8000) && openPorts.includes(554)) {
+    addScore("camera", 62, "RTSP + porta SDK de câmera");
+  }
+  if (openPorts.includes(37777)) {
+    addScore("camera", 54, "porta SDK de câmera aberta");
   }
   if (openPorts.includes(554)) {
     addScore("camera", 50, "RTSP aberto");
@@ -445,6 +765,22 @@ function inferDeviceProfile(input: {
   }
   if (openPorts.includes(22) && (normalized.includes("pi") || openPorts.includes(53))) {
     addScore("raspberrypi", 34, "SSH com perfil comum de Pi");
+  }
+
+  if (
+    mdnsSource.includes("esphomelib") ||
+    normalized.includes("esphome") ||
+    normalized.includes("esp32") ||
+    normalized.includes("esp8266") ||
+    discoveryTags.includes("esphome")
+  ) {
+    addScore("iotswitch", 66, "assinatura ESPHome detectada");
+    addScore("iotsocket", 62, "assinatura ESPHome detectada");
+    addScore("wifi", 24, "dispositivo IoT Wi-Fi (ESPHome)");
+  }
+  if (openPorts.includes(6053)) {
+    addScore("iotswitch", 64, "porta 6053 da API ESPHome");
+    addScore("iotsocket", 60, "porta 6053 da API ESPHome");
   }
 
   if (
@@ -575,17 +911,22 @@ function inferDeviceProfile(input: {
 }
 
 async function collectMdns(timeoutMs: number) {
-  return new Promise<Map<string, { hostname?: string; source: string }>>((resolve) => {
+  return new Promise<Map<string, DiscoveryRecord>>((resolve) => {
     const bonjour = new Bonjour();
-    const discovered = new Map<string, { hostname?: string; source: string }>();
-    const serviceTypes = ["http", "https", "workstation", "ssh", "ipp", "printer"];
+    const discovered = new Map<string, DiscoveryRecord>();
+    const serviceTypes = ["http", "https", "workstation", "ssh", "ipp", "printer", "esphomelib"];
     const browsers = serviceTypes.map((type) =>
       bonjour.find({ type }, (service) => {
         for (const address of service.addresses ?? []) {
           if (/^\d+\.\d+\.\d+\.\d+$/.test(address)) {
-            discovered.set(address, {
+            const vendorHint = detectVendorFromText(`${service.host ?? ""} ${service.name ?? ""}`);
+            const tags = type === "esphomelib" ? ["esphome", "iot"] : ["mdns"];
+            pushDiscoveryRecord(discovered, address, {
               hostname: service.host || service.name,
               source: `mDNS:${service.type}`,
+              tags,
+              serviceHint: service.type,
+              vendorHint,
             });
           }
         }
@@ -598,6 +939,34 @@ async function collectMdns(timeoutMs: number) {
       resolve(discovered);
     }, timeoutMs);
   });
+}
+
+function mergeDiscoverySignals(signals: Array<DiscoveryRecord | undefined>) {
+  const merged = createDiscoveryRecord();
+
+  for (const signal of signals) {
+    if (!signal) {
+      continue;
+    }
+
+    if (!merged.hostname && signal.hostname) {
+      merged.hostname = signal.hostname;
+    }
+
+    appendUnique(merged.sources, signal.sources);
+    appendUnique(merged.tags, signal.tags);
+    appendUnique(merged.serviceHints, signal.serviceHints);
+    appendUnique(merged.vendorHints, signal.vendorHints);
+  }
+
+  const hasData =
+    Boolean(merged.hostname) ||
+    merged.sources.length > 0 ||
+    merged.tags.length > 0 ||
+    merged.serviceHints.length > 0 ||
+    merged.vendorHints.length > 0;
+
+  return hasData ? merged : undefined;
 }
 
 export function getInterfaceSuggestions(): NetworkInterfaceSuggestion[] {
@@ -642,7 +1011,15 @@ export async function scanNetwork(options: {
   maxHosts?: number;
 }) {
   const hosts = cidrRange(options.cidr, options.maxHosts ?? 256);
-  const mdnsResults = options.includeMdns ? await collectMdns(Math.min(options.timeoutMs * 3, 3000)) : new Map();
+  const discoveryTimeout = Math.min(Math.max(options.timeoutMs * 3, 1400), 4500);
+  const emptyDiscoveryMap = new Map<string, DiscoveryRecord>();
+  const [mdnsResults, ssdpResults, onvifResults] = options.includeMdns
+    ? await Promise.all([
+        collectMdns(discoveryTimeout),
+        collectSsdp(discoveryTimeout),
+        collectOnvif(discoveryTimeout),
+      ])
+    : [emptyDiscoveryMap, emptyDiscoveryMap, emptyDiscoveryMap];
   const now = new Date().toISOString();
   const pingResults = new Map<string, boolean>();
 
@@ -665,23 +1042,50 @@ export async function scanNetwork(options: {
 
   for (const ipAddress of hosts) {
     const reachable = pingResults.get(ipAddress) ?? false;
-    if (!reachable && !arpTable.has(ipAddress) && !mdnsResults.has(ipAddress)) {
+    const discovery = mergeDiscoverySignals([
+      mdnsResults.get(ipAddress),
+      ssdpResults.get(ipAddress),
+      onvifResults.get(ipAddress),
+    ]);
+
+    if (!reachable && !arpTable.has(ipAddress) && !discovery) {
       continue;
     }
 
-    const hostname = mdnsResults.get(ipAddress)?.hostname ?? (await reverseLookup(ipAddress));
-    const mdnsSource = mdnsResults.get(ipAddress)?.source;
+    const hostname = discovery?.hostname ?? (await reverseLookup(ipAddress));
+    const mdnsSource = discovery?.sources.find((source) => source.toLowerCase().startsWith("mdns:"));
     const macAddress = arpTable.get(ipAddress);
-    const vendorHint = getVendorHint(macAddress);
+    const vendorHint = getVendorHint(macAddress) ?? discovery?.vendorHints[0];
     const openPorts = reachable
       ? await probeCommonPorts(ipAddress, Math.min(Math.max(120, options.timeoutMs / 2), 250))
       : [];
-    const profile = inferDeviceProfile({ ipAddress, hostname, mdnsSource, openPorts, vendorHint });
+    const profile = inferDeviceProfile({
+      ipAddress,
+      hostname,
+      mdnsSource,
+      discoverySources: discovery?.sources,
+      discoveryTags: discovery?.tags,
+      discoveryServiceHints: discovery?.serviceHints,
+      openPorts,
+      vendorHint,
+    });
     const sources = new Set<string>(reachable ? ["ping"] : []);
     if (macAddress) sources.add("arp");
-    if (mdnsResults.has(ipAddress)) sources.add(mdnsResults.get(ipAddress)?.source ?? "mDNS");
+    discovery?.sources.forEach((source) => sources.add(source));
     if (openPorts.length > 0) {
       sources.add(`ports:${openPorts.join(",")}`);
+    }
+    if (
+      (vendorHint?.toLowerCase().includes("hikvision") || discovery?.tags.includes("hikvision")) &&
+      (openPorts.includes(8000) || openPorts.includes(554))
+    ) {
+      sources.add("Hikvision-signature");
+    }
+    if (
+      (vendorHint?.toLowerCase().includes("dahua") || discovery?.tags.includes("dahua")) &&
+      (openPorts.includes(37777) || openPorts.includes(554))
+    ) {
+      sources.add("Dahua-signature");
     }
 
     devices.push({

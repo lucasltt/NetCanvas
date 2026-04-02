@@ -1,6 +1,6 @@
 {
-  "name": "NetChart",
-  "short_name": "NetChart",
+  "name": "NetCanvas",
+  "short_name": "NetCanvas",
   "lang": "pt-BR",
   "start_url": "/",
   "display": "standalone",

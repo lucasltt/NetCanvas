@@ -199,6 +199,34 @@ button {
   justify-content: center;
 }
 
+.toolbar__layout-select {
+  min-width: 168px;
+  height: 42px;
+  border-radius: 14px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  padding: 0 0.8rem;
+  font-size: 0.86rem;
+}
+
+.toolbar__layout-select:hover {
+  border-color: rgba(83, 209, 182, 0.4);
+}
+
+.toolbar__layout-select option {
+  background: var(--panel-solid);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .toolbar__layout-select {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] .toolbar__layout-select {
+  color-scheme: light;
+}
+
 .toolbar__flash {
   grid-column: 1 / -1;
   padding: 0.82rem 1rem;
