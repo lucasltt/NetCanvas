@@ -4,19 +4,9 @@
 
 It combines an intuitive drag-and-drop diagram editor, network discovery, rich device metadata, and one-container deployment so teams can move from "network chaos" to clear, shareable topology maps.
 
-## Demo (Image/GIF Placeholder)
-
-> Add your product screenshot or GIF here:
-> `docs/media/screen.png`
+## Demo
 
 ![NetCanvas Demo](docs/media/screen.png)
-
-## Why This Project Is Portfolio-Ready
-
-- End-to-end product scope: frontend UX, backend API, persistence, security, and infrastructure packaging.
-- Real-world utility: useful for IT admins, homelab builders, MSPs, and small-office operations.
-- Strong technical depth: interactive graph editing, auto-layout strategies, discovery heuristics, and encrypted sensitive fields.
-- Deployment-ready: single Docker image flow with practical local-server usage.
 
 ## Core Features
 
@@ -114,26 +104,17 @@ docker compose up --build
 
 ## Roadmap (Planned)
 
-> Forecast as of **April 1, 2026**.
+> Forecast as of **April 2, 2026**.
 
 | Timeline | Focus Area | Planned Deliverables |
 |---|---|---|
-| Q2 2026 | Collaboration | project-level comments, change notes, safer multi-user project loading |
-| Q3 2026 | Discovery Expansion | stronger SNMP integration, richer vendor/model fingerprinting, smarter camera detection |
-| Q4 2026 | Diagram Intelligence | collision-aware edge routing refinements, topology validation rules, auto-remediation suggestions |
-| Q1 2027 | Operations View | lightweight live status dashboard, alert overlays, connection health indicators |
-| Q2 2027 | Enterprise Readiness | RBAC foundation, audit trail, external auth provider integration |
-
-## Suggested Portfolio Presentation
-
-- Show a short GIF of building a diagram from scanner results.
-- Add before/after screenshots: raw network list vs organized NetCanvas map.
-- Include a one-minute walkthrough of:
-  1. scan
-  2. drag into canvas
-  3. annotate
-  4. export/share read-only view
+| Q2 2026 | Internationalization | full i18n structure for multiple languages, language switcher, and translated UI bundles for small-office and residential operators |
+| Q3 2026 | Enterprise-Grade Export | branded export templates, printable topology reports, advanced PDF pages, and richer inventory exports for audits and handoffs |
+| Q4 2026 | SNMP & Discovery Expansion | SNMP v2/v3 polling profiles, device enrichment from OID data, and better vendor/model mapping for prosumer and SMB hardware |
+| Q1 2027 | Multi-User Project Workflows | safer concurrent editing, project lock hints, change history timeline, and conflict-aware merge behavior |
+| Q2 2027 | Operational Hardening | role-based permissions, backup/restore policy, scheduled health snapshots, and lightweight observability for long-running deployments |
 
 ## License
 
-Use your preferred license here (MIT, Apache-2.0, etc.).
+This project is licensed under the Apache License 2.0.  
+See [LICENSE](LICENSE) for details.
